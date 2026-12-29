@@ -17,4 +17,12 @@ sed -e 's|root=\[\[\[fm URLsForDirectory.*|root=[NSURL fileURLWithPath:NSProcess
 grep -q 'root=\[NSURL fileURLWithPath:NSProcessInfo.processInfo.environment' "$tmp/main.m"
 clang -I. -I.build/zstd-1.5.7/lib .build/zstd.o -fobjc-arc -framework AVFoundation -framework Cocoa -framework WebKit -framework UniformTypeIdentifiers -lsqlite3 -larchive "$tmp/main.m" -o "$tmp/Grove.app/Contents/MacOS/Grove"
 codesign --force --sign - "$tmp/Grove.app"
+mkdir -p "$tmp/testdata"
+if [ -n "${2:-}" ]; then
+  cp "$2" "$tmp/testdata/library.json"
+else
+  printf '%s' '[{"error":"Previous import failed","history":{}}]' > "$tmp/testdata/library.json"
+fi
+cp "$tmp/testdata/library.json" "$tmp/before.json"
 TESTROOT="$tmp/testdata" TESTFILE="${1:-}" "$tmp/Grove.app/Contents/MacOS/Grove"
+cmp "$tmp/before.json" "$tmp/testdata"/library-before-repair-*.json

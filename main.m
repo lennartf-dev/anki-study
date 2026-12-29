@@ -84,6 +84,46 @@ static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
     return @{@"name":url.lastPathComponent.stringByDeletingPathExtension,@"cards":cards,@"media":contents[@"media"],@"id":dir.lastPathComponent};
 }
 
+// An early release wrote failed import replies into the deck array.
+// Only remove that exact record shape and preserve the original before migration.
+static BOOL failedImport(id item) {
+    if(![item isKindOfClass:NSDictionary.class] || ![item[@"error"] isKindOfClass:NSString.class])return NO;
+    return [item count]==1 || ([item count]==2 && [item[@"history"] isEqual:@{}]);
+}
+static BOOL validLibrary(id items) {
+    if(![items isKindOfClass:NSArray.class])return NO;
+    for(id d in items) {
+        if(![d isKindOfClass:NSDictionary.class] || d[@"error"] ||
+           ![d[@"cards"] isKindOfClass:NSArray.class] ||
+           ![d[@"history"] isKindOfClass:NSDictionary.class] ||
+           ![d[@"media"] isKindOfClass:NSDictionary.class] ||
+           ![d[@"name"] isKindOfClass:NSString.class] ||
+           ![d[@"id"] isKindOfClass:NSString.class])return NO;
+        for(id card in d[@"cards"]) {
+            if(![card isKindOfClass:NSDictionary.class] ||
+               ![card[@"fields"] isKindOfClass:NSArray.class] || ![card[@"fields"] count])return NO;
+        }
+    }
+    return YES;
+}
+static NSArray *readLibrary(NSURL *store,NSError **err) {
+    NSData *original=[NSData dataWithContentsOfURL:store options:0 error:err];
+    if(!original)return nil;
+    id records=[NSJSONSerialization JSONObjectWithData:original options:0 error:err];
+    if(![records isKindOfClass:NSArray.class])return nil;
+    NSMutableArray *clean=[NSMutableArray array];
+    for(id entry in records)if(!failedImport(entry))[clean addObject:entry];
+    if(!validLibrary(clean))return nil;
+    if(clean.count!=[records count]) {
+        NSString *name=[NSString stringWithFormat:@"library-before-repair-%@.json",NSUUID.UUID.UUIDString];
+        NSURL *backup=[root URLByAppendingPathComponent:name];
+        NSData *repaired=[NSJSONSerialization dataWithJSONObject:clean options:0 error:err];
+        if(!repaired || ![original writeToURL:backup options:NSDataWritingWithoutOverwriting error:err] ||
+           ![repaired writeToURL:store options:NSDataWritingAtomic error:err])return nil;
+    }
+    return clean;
+}
+
 @interface Grove:NSObject<NSApplicationDelegate,WKScriptMessageHandlerWithReply,WKURLSchemeHandler,WKNavigationDelegate>
 @property AVAudioRecorder *recorder;
 @property AVAudioPlayer *player;
@@ -200,10 +240,12 @@ static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
     }
     if([op isEqual:@"load"]) {
         if(![fm fileExistsAtPath:store.path]) {reply(@[],nil);return;}
-        id data=json([NSData dataWithContentsOfURL:store]);
-        reply(data,data?nil:@"Cannot read library. Check your Application Support/Grove folder.");return;
+        NSError *err=nil;
+        NSArray *items=readLibrary(store,&err);
+        reply(items,items?nil:(err.localizedDescription?:@"Unrecognized library format. The original file was left intact."));return;
     }
     if([op isEqual:@"save"]) {
+        if(!validLibrary(body[@"decks"])) {reply(nil,@"Invalid deck data. Your saved library was left intact.");return;}
         NSError *err=nil;
         NSData *data=[NSJSONSerialization dataWithJSONObject:body[@"decks"] options:0 error:&err];
         if([data writeToURL:store options:NSDataWritingAtomic error:&err]) reply(@YES,nil);
@@ -228,8 +270,9 @@ static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
             [fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
             NSDictionary *package=nil;
             @try {package=readPackage(file,dir);} @catch(NSException *exception) {}
-            if(!package || package[@"error"]) [fm removeItemAtURL:dir error:nil];
-            dispatch_async(dispatch_get_main_queue(),^{reply(package,package?nil:@"The Anki database is empty or unreadable. Check the original .apkg export.");});
+            NSString *failure=package?package[@"error"]:@"The Anki database is empty or unreadable. Check the original .apkg export.";
+            if(failure)[fm removeItemAtURL:dir error:nil];
+            dispatch_async(dispatch_get_main_queue(),^{reply(failure?nil:package,failure);});
         });
 }
 @end

@@ -234,6 +234,7 @@ async function run(fn) {
   } finally {busy=false}
 }
 function act(action) {
+  if(page==='recovery'&&action!=='cancel')return run(load)
   run(async()=>{
     const [op,n]=action.split(':')
     switch(op) {
@@ -255,9 +256,11 @@ function act(action) {
         box.textContent='Importing deck and verifying media…'
         box.hidden=false
         let d
-        try {d=await call('import')} finally {box.hidden=true}
+        try {d=await call('import')}
+        catch(error){notify(error.message||String(error));return}
+        box.hidden=true
         if(!d)return
-        if(d.error)return notify(d.error)
+        if(d.error||!Array.isArray(d.cards)||!d.cards.length)return notify(d.error||'No cards found in this file.')
         clearHistory()
         d.history={}
         if(decks.some(x=>x.name===d.name)) d.name+=' (copy)'
@@ -276,8 +279,14 @@ function act(action) {
   })
 }
 async function load() {
-  try {decks=await call('load');clearHistory();home()}
-  catch(e){main.textContent=e.message;busy=true;$('#library').disabled=$('#activity').disabled=true}
+  try {
+    decks=await call('load')
+    clearHistory()
+    home()
+  } catch(e) {
+    view('recovery','<section class="panel"><h2>Could not open your library</h2><p>'+esc(e.message||String(e))+'</p><button class="primary" id="retry">Try again</button></section>')
+    $('#retry').onclick=()=>run(load)
+  }
 }
 $('#library').onclick=()=>act('home')
 $('#activity').onclick=()=>act('activity')

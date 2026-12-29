@@ -10,7 +10,11 @@ async function integration(){
   const check=(condition,message)=>{if(!condition)throw Error(message)}
   await wait(()=>page==='home')
   check(decks.length===0,'Test library must start empty')
-  act('import')
+  $('#activity').click()
+  await wait(()=>!busy&&page==='activity')
+  $('#library').click()
+  await wait(()=>!busy&&page==='home')
+  $('[data-action="import"]').click()
   await wait(()=>!busy)
   check(page==='browse'&&current?.cards.length,'Import did not reach browser: '+$('[role=status]').textContent)
   const n=current.cards.length
@@ -63,6 +67,13 @@ async function integration(){
   await load()
   check(decks.length===1&&decks[0].cards.length===n&&decks[0].cards[0].days===3,'Reload failed')
   check(Object.keys(decks[0].media).length===files,'Missing media after reload')
+  check(page==='home'&&!busy,'Reload failed to display library')
+  $('#activity').click()
+  await wait(()=>!busy&&page==='activity')
+  $('#library').click()
+  await wait(()=>!busy&&page==='home')
+  $('[data-action="deck:0"]').click()
+  await wait(()=>!busy&&page==='browse')
   return 'PASS '+JSON.stringify({n,notes,sections,files,images,missing,decoded:urls.length,layoutsTested:sample.size})
 }
 integration().then(result=>call('result',{result})).catch(e=>call('result',{result:String(e)}))

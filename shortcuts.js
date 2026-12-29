@@ -364,6 +364,7 @@ function tagNote(pair,remove){
   }))
 }
 function handleKey(e){
+  if(page==='recovery'||!page)return
   const cmd=e.metaKey||e.ctrlKey
   const key=e.key.toLowerCase()
   const enter=e.key==='Enter'||e.code==='NumpadEnter'
