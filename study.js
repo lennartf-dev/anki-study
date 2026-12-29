@@ -67,7 +67,7 @@ function render(html,d) {
       if(!Object.hasOwn(d.media,name))try{name=decodeURIComponent(name)}catch{}
       const id=d.media[name], ext=name.split('.').pop()
       if(!/^\d+$/.test(id)||!/^\w+$/.test(ext)) return '<em>Missing media</em>'
-      const src='grove://media/'+d.id+'/'+id+'/'+ext
+      const src='grove://media/'+mediaOwner(d)+'/'+id+'/'+ext
       return tag==='img'?'<img loading="lazy" src="'+src+'">':'<audio controls preload="none" src="'+src+'"></audio>'
     }
     if(tag==='grove-box'){
@@ -127,22 +127,24 @@ function browse() {
   lastDeck=current.id
   session=null
   if(filterDeck?.deck!==current.id)filterDeck=null
-  const paths=new Set()
-  for(const path of new Set(current.cards.map(c=>c.section).filter(Boolean))){
-    const parts=path.split('::')
-    parts.forEach((_,i)=>paths.add(parts.slice(0,i+1).join('::')))
-  }
-  const groups=Array.from(paths).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))
-  const count=selected().filter(due).length
-  view('browse',`<button class="plain" data-action="home">← All decks</button>
-  <div class="row"><h2 class="wrap">${esc(current.name)}</h2><button data-action="delete" class="danger">Delete deck</button></div>
-  <div class="row"><select id="section"><option value="">All sections</option>${groups.map(g=>`<option value="${esc(g)}" ${section===g?'selected':''}>${esc(g.replaceAll('::',' › '))}</option>`).join('')}</select>
-  <button data-action="add" style="margin-left:auto">＋ Add card</button><button data-action="study" class="primary" ${count?'':'disabled'}>Study ${count} due</button></div>
-  ${filterDeck?'<p>Filtered deck · '+esc(filterDeck.query)+' · R to rebuild · E to clear</p>':''}
-  <input type="search" placeholder="Search cards" id="search"><section id="cards" class="panel"></section>`)
-  $('#section').onchange=e=>{section=e.target.value;browse()}
+  const tree=sectionTree(current)
+  if(!tree.paths.has(section))section=''
+  const hasSections=tree.root.children.size>0
+  const split=semesterGroups(current).length?'<button data-action="split">Split by semester</button>':''
+  view('browse',`<div class="deckhead"><button class="plain" data-action="home">← All decks</button>
+    <h2 class="wrap">${esc(current.name)}</h2>${split}<button data-action="delete" class="plain danger">Delete deck</button></div>
+    ${filterDeck?'<p>Filtered deck · '+esc(filterDeck.query)+' · R to rebuild · E to clear</p>':''}
+    <div class="${hasSections?'explorer':''}">
+      ${hasSections?'<aside><div class="sectionhead"><h3>Sections</h3><button class="plain" id="collapse">Collapse all</button></div><div id="branches" aria-label="Deck sections"></div></aside>':''}
+      <div class="cardlist">
+        <p id="trail" class="wrap"></p><h2 id="selected" class="wrap"></h2>
+        <div class="studybar"><button data-action="add">＋ Add card</button><button data-action="study" class="primary">Study</button></div>
+        <input type="search" placeholder="Search cards" id="search"><section id="cards" class="panel"></section>
+      </div>
+    </div>`)
+  if(hasSections)mountSections(tree)
   $('#search').oninput=()=>list()
-  list()
+  updateSelection(tree)
 }
 function list(offset=0) {
   const query=$('#search').value.toLowerCase()
@@ -209,11 +211,11 @@ function promptFor(action) {
     run(async()=>{
       if(action==='delete') {
         clearHistory()
-        const id=current.id
+        const id=mediaOwner(current)
         decks=decks.filter(d=>d!==current)
         await save()
         home()
-        await call('remove',{id})
+        if(!decks.some(d=>mediaOwner(d)===id))await call('remove',{id})
         return
       }
       checkpoint()
@@ -238,6 +240,7 @@ function act(action) {
   run(async()=>{
     const [op,n]=action.split(':')
     switch(op) {
+      case 'split': return splitSemester()
       case 'home': return home()
       case 'activity': return activity()
       case 'cancel': return modal.close()

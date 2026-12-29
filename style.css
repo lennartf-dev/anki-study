@@ -90,3 +90,31 @@ summary:focus-visible,button:focus-visible{outline:3px solid #559b83;outline-off
 .mask.target{background:#ffabab;border-color:#b52f29}
 .correct{color:#146648;font-weight:650;background:#e1f1e6}
 .card ol,.card ul{text-align:left;font-size:18px}
+.deckhead,.sectionhead,.branch,.studybar{display:flex;align-items:center}
+.deckhead{gap:12px;margin-bottom:26px}
+.deckhead h2{flex:1}
+.deckhead .plain:first-child{padding-left:0}
+.explorer{display:grid;grid-template-columns: minmax(265px,34%) minmax(0,1fr);gap:26px;align-items:start}
+.explorer aside{background:white;border:1px solid var(--line);border-radius:16px;position:sticky;top:14px;overflow:hidden}
+.sectionhead{justify-content:space-between;border-bottom:1px solid var(--line);padding:12px 10px 12px 18px}
+.sectionhead button{font-size:13px;padding:8px;color:var(--green)}
+#branches{max-height:calc(100vh - 245px);min-height:180px;overflow:auto;padding:8px;overscroll-behavior:contain}
+.branch{border-radius:9px;margin:2px 0}
+.branch:has(.pick[aria-pressed=true]){background:#e1f1e6}
+.branch button{background:transparent;border:0;border-radius:8px;font-size:14px}
+.branch button:hover{background:#1657470e}
+.toggle,.spacer{flex:0 0 27px;width:27px;padding:10px 0}
+.toggle[aria-expanded=true] svg{transform:rotate(90deg)}
+.pick{flex:1;min-width:0;justify-content:space-between;text-align:left;padding:10px 8px 10px 2px;line-height:1.35}
+.pick span{overflow-wrap:anywhere}
+.pick b{font-size:12px;font-weight:500;color:#57746a;font-variant-numeric:tabular-nums}
+.pick[aria-pressed=true]{color:#145944;font-weight:700}
+.cardlist{min-width:0}
+.cardlist #trail{font-size:13px;margin:0 0 6px}
+.studybar{gap:10px;margin:16px 0}
+.studybar .primary{flex:1}
+.explorer #cards{padding:10px 18px}
+.explorer #cards .pager{font-size:13px}
+.explorer .pager button{padding:10px}
+.explorer #cards details:last-child{border-bottom:0}
+@media(min-width:1050px){main:has(.explorer){width:92%;max-width:1360px}}

@@ -8,6 +8,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 cp -R Grove.app "$tmp/"
 testfile=smoke.js
 if [ -n "${1:-}" ]; then testfile=import-test.js; fi
+if [ "${1:-}" = "--semesters" ]; then testfile=semester-test.js; fi
 cp "$testfile" "$tmp/Grove.app/Contents/Resources/smoke.js"
 sed -i '' 's|</body>|<script src="smoke.js"></script></body>|' "$tmp/Grove.app/Contents/Resources/index.html"
 sed -e 's|root=\[\[\[fm URLsForDirectory.*|root=[NSURL fileURLWithPath:NSProcessInfo.processInfo.environment[@"TESTROOT"]];|' \
@@ -23,6 +24,16 @@ if [ -n "${2:-}" ]; then
 else
   printf '%s' '[{"error":"Previous import failed","history":{}}]' > "$tmp/testdata/library.json"
 fi
+if [ "$testfile" = semester-test.js ]; then
+  # Each test owns its media copy so deleting a test deck cannot affect the source.
+  for folder in "$(dirname "$2")"/????????-????-????-????-????????????; do
+    if [ -d "$folder" ]; then cp -cR "$folder" "$tmp/testdata/"; fi
+  done
+fi
 cp "$tmp/testdata/library.json" "$tmp/before.json"
 TESTROOT="$tmp/testdata" TESTFILE="${1:-}" "$tmp/Grove.app/Contents/MacOS/Grove"
-cmp "$tmp/before.json" "$tmp/testdata"/library-before-repair-*.json
+if [ "$testfile" = semester-test.js ]; then
+  cmp "$tmp/before.json" "$tmp/testdata"/library-before-split-*.json
+else
+  cmp "$tmp/before.json" "$tmp/testdata"/library-before-repair-*.json
+fi

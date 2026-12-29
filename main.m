@@ -248,6 +248,12 @@ static NSArray *readLibrary(NSURL *store,NSError **err) {
         if(!validLibrary(body[@"decks"])) {reply(nil,@"Invalid deck data. Your saved library was left intact.");return;}
         NSError *err=nil;
         NSData *data=[NSJSONSerialization dataWithJSONObject:body[@"decks"] options:0 error:&err];
+        if(data && [body[@"backup"] boolValue]) {
+            NSString *name=[NSString stringWithFormat:@"library-before-split-%@.json",NSUUID.UUID.UUIDString];
+            if(![fm copyItemAtURL:store toURL:[root URLByAppendingPathComponent:name] error:&err]) {
+                reply(nil,err.localizedDescription?:@"Cannot back up the library.");return;
+            }
+        }
         if([data writeToURL:store options:NSDataWritingAtomic error:&err]) reply(@YES,nil);
         else reply(nil,err.localizedDescription ?: @"Could not save your library.");
         return;

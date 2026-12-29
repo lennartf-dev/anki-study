@@ -63,3 +63,11 @@ Press **?** or **F1** for the in-app guide. Shortcuts pause while you type in ca
 Search supports plain text or one of is:due, is:suspended, is:buried, tag:marked, tag:NAME or flag:1 through flag:7. B browses one deck at a time. Click a summary or focus it with the keyboard for card actions. New imports retain Anki note IDs for sibling actions. Cards imported by earlier versions remain independent. Imported fields are edited as HTML. Undo history is in memory, up to 40 entries, and clears on import, deck deletion and restart. Microphone permission is requested only when recording. Grove removes the temporary recording on replacement or normal exit.
 
 Grove implements the standard review bindings and a subset of other Anki controls. It does not provide profiles, AnkiWeb sync, add-ons, template management, full editor formatting, batch browser operations or user-customized keymaps. Filters and review options are simplified. Export excludes media and scheduling.
+
+## Sections and semesters
+
+In a deck, use the arrows to expand or collapse individual branches, or choose **Collapse all**. Click a section name to select it and its descendants. Collapsing a branch keeps the current study selection. The heading and Study button show the active section and due count. **All sections** resets the selection. With a section focused, use Left and Right to collapse and expand, Up and Down to move, and Return to select.
+
+**Split by semester** appears when every card has a path beginning with the deck name followed by a numbered Semester group, with at least two distinct semesters. Confirm the preview to save a backup of the library JSON beside the original and create independent semester decks. The split preserves card data and schedules, shares the original media folder, and keeps any pre-split aggregate review totals on the first semester so Activity counts them once. Deleting the final deck using the folder removes its media. Keep a separate backup of the complete Grove directory.
+
+Run `bash smoke.sh --semesters "/absolute/path/to/library.json"` against an unsplit semester library on APFS to exercise the split on a temporary copy. The test checks card equality, study scope, collapse behavior, backup contents and media availability after removing one test deck.
