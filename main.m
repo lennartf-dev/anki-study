@@ -1,3 +1,4 @@
+#import <AVFoundation/AVFoundation.h>
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -67,11 +68,11 @@ static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
         if(sqlite3_prepare_v2(conn,"SELECT decks FROM col LIMIT 1",-1,&s,NULL)==SQLITE_OK && sqlite3_step(s)==SQLITE_ROW)
             decks=json([column(s,0) dataUsingEncoding:NSUTF8StringEncoding]);
         sqlite3_finalize(s);
-        if(sqlite3_prepare_v2(conn,"SELECT c.did,c.ord,n.flds FROM cards c JOIN notes n ON n.id=c.nid ORDER BY c.id",-1,&s,NULL)==SQLITE_OK) {
+        if(sqlite3_prepare_v2(conn,"SELECT c.did,c.ord,n.flds,n.id,n.tags FROM cards c JOIN notes n ON n.id=c.nid ORDER BY c.id",-1,&s,NULL)==SQLITE_OK) {
             while((rc=sqlite3_step(s))==SQLITE_ROW) {
                 NSArray *fields=[column(s,2) componentsSeparatedByString:@"\x1f"];
                 NSString *section=decks[column(s,0)][@"name"] ?: @"";
-                [cards addObject:@{@"section":section,@"ord":@(sqlite3_column_int(s,1)),@"fields":fields}];
+                [cards addObject:@{@"section":section,@"ord":@(sqlite3_column_int(s,1)),@"fields":fields,@"note":column(s,3),@"tags":[[column(s,4) componentsSeparatedByString:@" "] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]],@"marked":@([column(s,4).lowercaseString containsString:@" marked "])}];
             }
         }
         sqlite3_finalize(s);
@@ -87,10 +88,19 @@ static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
 }
 
 @interface Grove:NSObject<NSApplicationDelegate,WKScriptMessageHandlerWithReply,WKURLSchemeHandler,WKNavigationDelegate>
+@property AVAudioRecorder *recorder;
+@property AVAudioPlayer *player;
 @property NSWindow *window;
 @property WKWebView *web;
 @end
 @implementation Grove
+-(void)applicationWillTerminate:(NSNotification *)note {
+    [self.recorder stop];
+    [self.recorder deleteRecording];
+}
+-(void)historyAction:(NSMenuItem *)item {
+    [self.web evaluateJavaScript:item.tag ? @"historyKey(true)" : @"historyKey(false)" completionHandler:nil];
+}
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app {return YES;}
 -(void)applicationDidFinishLaunching:(NSNotification *)note {
     NSMenu *bar=[NSMenu new];
@@ -98,8 +108,14 @@ static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
     [bar addItem:[NSMenuItem new]]; bar.itemArray.lastObject.submenu=app;
     [app addItemWithTitle:@"Quit Grove" action:@selector(terminate:) keyEquivalent:@"q"];
     [bar addItem:[NSMenuItem new]]; bar.itemArray.lastObject.submenu=edit;
-    for(NSString *label in @[@"Undo",@"Cut",@"Copy",@"Paste",@"Select All"]) {
-        NSString *key=@{@"Undo":@"z",@"Cut":@"x",@"Copy":@"c",@"Paste":@"v",@"Select All":@"a"}[label];
+    for(int i=0;i<2;i++) {
+        NSMenuItem *item=[edit addItemWithTitle:i?@"Redo":@"Undo" action:@selector(historyAction:) keyEquivalent:@"z"];
+        item.target=self;
+        item.tag=i;
+        item.keyEquivalentModifierMask=NSEventModifierFlagCommand | (i?NSEventModifierFlagShift:0);
+    }
+    for(NSString *label in @[@"Cut",@"Copy",@"Paste",@"Select All"]) {
+        NSString *key=@{@"Cut":@"x",@"Copy":@"c",@"Paste":@"v",@"Select All":@"a"}[label];
         NSString *action=[label isEqual:@"Select All"]?@"selectAll":label.lowercaseString;
         [edit addItemWithTitle:label action:NSSelectorFromString([action stringByAppendingString:@":"]) keyEquivalent:key];
     }
@@ -143,6 +159,48 @@ static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
     NSDictionary *body=msg.body;
     NSString *op=body[@"op"];
     NSURL *store=[root URLByAppendingPathComponent:@"library.json"];
+    if([op isEqual:@"zoom"]) {
+        int step=[body[@"step"] intValue];
+        self.web.pageZoom=step?MAX(.6,MIN(2,self.web.pageZoom+.1*step)):1;
+        reply(@YES,nil);return;
+    }
+    if([op isEqual:@"export"]) {
+        NSSavePanel *panel=NSSavePanel.savePanel;
+        panel.nameFieldStringValue=@"Grove cards.txt";
+        [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result){
+            if(result!=NSModalResponseOK){reply(@NO,nil);return;}
+            NSError *error=nil;
+            BOOL ok=[body[@"text"] writeToURL:panel.URL atomically:YES encoding:NSUTF8StringEncoding error:&error];
+            reply(@(ok),error.localizedDescription);
+        }];
+        return;
+    }
+    if([op isEqual:@"record"]) {
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted){
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(!granted) {reply(nil,@"Allow microphone access in System Settings to record.");return;}
+                [self.player stop];
+                [self.recorder stop];
+                [self.recorder deleteRecording];
+                NSURL *file=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".m4a"]];
+                NSDictionary *settings=@{AVFormatIDKey:@(kAudioFormatMPEG4AAC),AVSampleRateKey:@44100,AVNumberOfChannelsKey:@1};
+                self.recorder=[[AVAudioRecorder alloc] initWithURL:file settings:settings error:nil];
+                if([self.recorder recordForDuration:60]) reply(@YES,nil);
+                else reply(nil,@"Could not start recording.");
+            });
+        }];
+        return;
+    }
+    if([op isEqual:@"stop"]) {
+        [self.recorder stop]; [self.player stop]; reply(@YES,nil);return;
+    }
+    if([op isEqual:@"voice"]) {
+        if(!self.recorder) {reply(nil,@"Press Shift+V to record your voice first.");return;}
+        self.player=[[AVAudioPlayer alloc] initWithContentsOfURL:self.recorder.url error:nil];
+        if([self.player play]) reply(@YES,nil);
+        else reply(nil,@"Recording unavailable.");
+        return;
+    }
     if([op isEqual:@"load"]) {
         if(![fm fileExistsAtPath:store.path]) {reply(@[],nil);return;}
         id data=json([NSData dataWithContentsOfURL:store]);
@@ -159,6 +217,7 @@ static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
         [fm removeItemAtURL:[root URLByAppendingPathComponent:body[@"id"]] error:nil];
         reply(@YES,nil);return;
     }
+    if(![op isEqual:@"import"]) {reply(nil,@"Unknown command");return;}
     NSOpenPanel *panel=NSOpenPanel.openPanel;
     panel.allowedContentTypes=@[[UTType typeWithFilenameExtension:@"apkg"]];
     [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result){

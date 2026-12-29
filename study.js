@@ -3,7 +3,7 @@ const main = $('main'), modal = $('dialog')
 const call = (op, args={}) => window.webkit.messageHandlers.grove.postMessage({op,...args})
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const day = d => d.toLocaleDateString('sv-SE')
-const due = c => !c.due || c.due <= Date.now()
+const due = c => !c.suspended && !(c.buried>Date.now()) && ( !c.due || c.due <= Date.now())
 const icons = {
   import:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   new:'M12 5v14M5 12h14',
@@ -19,6 +19,7 @@ function notify(message) {
   timer=setTimeout(()=>box.hidden=true,5500)
 }
 function view(name,html) {
+  clearTimeout(autoTimer)
   page=name
   $('time').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})
   $('#activity').classList.toggle('active',name==='activity')
@@ -27,12 +28,14 @@ function view(name,html) {
   window.scrollTo(0,0)
 }
 function home() {
+  if(current)lastDeck=current.id
   current=null
   section=''
   session=null
   const cards=decks.flatMap(d=>d.cards)
   const count=cards.filter(due).length
   const empty=!decks.length
+  filterDeck=null
   const options=tile('import','Import Anki deck','Open an .apkg file from your Mac','import')+tile('new','Create a deck','Write your own flashcards','new')
   view('home',`<section class="hero"><small>${empty?'Welcome to Grove':'Today’s review'}</small>
   <h1>${empty?'Your study space':count?count+' card'+(count===1?'':'s')+' due':'All caught up'}</h1>
@@ -84,15 +87,21 @@ function sides(c) {
   }
   return c.ord===1?[back,front+more]:[front,back+more]
 }
-function selected() {return current.cards.filter(c=>!section||c.section===section)}
+function selected() {
+  const available=current.cards.filter(c=>!section||c.section===section)
+  return filterDeck?.deck===current.id?available.filter(c=>matchesCard(c,filterDeck.query)):available
+}
 function browse() {
+  lastDeck=current.id
   session=null
+  if(filterDeck?.deck!==current.id)filterDeck=null
   const groups=[...new Set(current.cards.map(c=>c.section).filter(Boolean))]
   const count=selected().filter(due).length
   view('browse',`<button class="plain" data-action="home">← All decks</button>
   <div class="row"><h2 class="wrap">${esc(current.name)}</h2><button data-action="delete" class="danger">Delete deck</button></div>
   <div class="row"><select id="section"><option value="">All sections</option>${groups.map(g=>`<option value="${esc(g)}" ${section===g?'selected':''}>${esc(g.split('::').pop())}</option>`).join('')}</select>
   <button data-action="add" style="margin-left:auto">＋ Add card</button><button data-action="study" class="primary" ${count?'':'disabled'}>Study ${count} due</button></div>
+  ${filterDeck?'<p>Filtered deck · '+esc(filterDeck.query)+' · R to rebuild · E to clear</p>':''}
   <input type="search" placeholder="Search cards" id="search"><section id="cards" class="panel"></section>`)
   $('#section').onchange=e=>{section=e.target.value;browse()}
   $('#search').oninput=list
@@ -100,38 +109,43 @@ function browse() {
 }
 function list() {
   const query=$('#search').value.toLowerCase()
-  const cards=selected().filter(c=>c.fields.join(' ').toLowerCase().includes(query))
-  $('#cards').innerHTML=cards.map(c=>{
+  const cards=selected().filter(c=>matchesCard(c,query))
+  visibleCards=cards
+  $('#cards').innerHTML=cards.map((c,i)=>{
     const [q,a]=sides(c)
-    return `<details><summary>${render(q,current)}</summary><div class="answer">${render(a,current)}</div><p>${due(c)?'Due now':'Due '+new Date(c.due).toLocaleString()}</p></details>`
+    return `<details data-index="${i}"><summary>${badges(c)}${render(q,current)}</summary><div class="answer">${render(a,current)}</div><p>${statusText(c)} ${esc(c.tags?.join(' ')||'')}</p><button data-action="manage:${i}">Card actions</button></details>`
   }).join('')||'<p>No cards here yet.</p>'
 }
-function study() {
-  const queue=(current?[current]:decks).flatMap(d=>(current?selected():d.cards).filter(due).map(c=>({c,d})))
-  session={queue,index:0}
+function study(custom) {
+  const queue=custom||(current?[current]:decks).flatMap(d=>(current?selected():d.cards).filter(due).map(c=>({c,d})))
+  session={queue,index:0,auto:false}
   review(false)
 }
-function intervals(c) {
+function intervals(c,d) {
   const n=c.days||0
+  if(!n && d?.steps)return [0,...d.steps]
   return [0,n?Math.ceil(n*1.25):1,n?Math.ceil(n*2.4):3,n?Math.ceil(n*3.5):5]
 }
 function review(show) {
   const {queue,index}=session
   session.show=show
-  const top=`<div class="row"><button data-action="exit">← End session</button><b>${index} / ${queue.length} reviewed</b></div>`
+  const top=`<div class="row"><button data-action="exit">← End session</button><b>${index} / ${queue.length} reviewed</b><button data-action="more">More <kbd>M</kbd></button></div>`
   if(index===queue.length) {
     view('done',`<section class="panel card center"><small>Session complete</small><h1>${index} reviewed</h1><p>Your next reviews are scheduled.</p><div class="actions center"><button class="primary" data-action="exit">Done</button></div></section>`)
     return
   }
   const {c,d}=queue[index], [front,back]=sides(c)
-  view('review',top+`<div class="track"><div style="width:${100*index/queue.length}%"></div></div><section class="panel card"><small>${esc(c.section?.split('::').pop()||d.name)}</small>
+  lastDeck=d.id
+  view('review',top+`<div class="track"><div style="width:${100*index/queue.length}%"></div></div><section class="panel card"><small>${session.auto?'Auto · ':''}${badges(c)}${esc(c.section?.split('::').pop()||d.name)}</small>
   <div class="question">${render(front,d)}</div>${show?'<div class="answer">'+render(back,d)+'</div>':''}</section>
-  ${show?'<div class="actions ratings">'+intervals(c).map((days,i)=>`<button data-action="rate:${i}">${i+1} · ${['Again','Hard','Good','Easy'][i]}<span>${days?days+'d':'1m'}</span></button>`).join('')+'</div>':'<div class="actions center"><button class="primary" data-action="flip">Show answer <kbd>Space</kbd></button></div>'}`)
+  ${show?'<div class="actions ratings">'+intervals(c,d).map((days,i)=>`<button data-action="rate:${i}">${i+1} · ${['Again','Hard','Good','Easy'][i]}<span>${days?days+'d':'1m'}</span></button>`).join('')+'</div>':'<div class="actions center"><button class="primary" data-action="flip">Show answer <kbd>Space</kbd></button></div>'}`)
+  scheduleAuto()
 }
 async function save() {await call('save',{decks})}
 async function rate(i) {
   const {c,d}=session.queue[session.index]
-  const days=intervals(c)[i], date=new Date(), key=day(date)
+  checkpoint()
+  const days=intervals(c,d)[i], date=new Date(), key=day(date)
   if(days) date.setDate(date.getDate()+days)
   else date.setMinutes(date.getMinutes()+1)
   Object.assign(c,{days,due:date.getTime()})
@@ -141,9 +155,9 @@ async function rate(i) {
   review(false)
 }
 function promptFor(action) {
-  modal.innerHTML=`<form><h2>${{new:'Create a deck',add:'Add a card',delete:'Delete this deck?'}[action]}</h2>
-  ${action==='new'?'<input autofocus required placeholder="Deck name" maxlength="160">':action==='add'?'<textarea autofocus required placeholder="Question" rows="3"></textarea><textarea required placeholder="Answer" rows="4"></textarea>':'<p>This removes '+esc(current.name)+' and its review history from Grove. Your original file stays unchanged.</p>'}
-  <div class="actions"><button type="button" data-action="cancel">Cancel</button><button class="${action==='delete'?'danger':'primary'}">${{new:'Create deck',add:'Save card',delete:'Delete deck'}[action]}</button></div></form>`
+  modal.innerHTML=`<form><h2>${{new:'Create a deck',delete:'Delete this deck?'}[action]}</h2>
+  ${action==='new'?'<input autofocus required placeholder="Deck name" maxlength="160">':'<p>This removes '+esc(current.name)+' and its review history from Grove. Your original file stays unchanged.</p>'}
+  <div class="actions"><button type="button" data-action="cancel">Cancel</button><button class="${action==='delete'?'danger':'primary'}">${{new:'Create deck',delete:'Delete deck'}[action]}</button></div></form>`
   modal.querySelector('form').onsubmit=e=>{
     e.preventDefault()
     const values=Array.from(modal.querySelectorAll('input,textarea'),el=>el.value.trim())
@@ -151,6 +165,7 @@ function promptFor(action) {
     modal.close()
     run(async()=>{
       if(action==='delete') {
+        clearHistory()
         const id=current.id
         decks=decks.filter(d=>d!==current)
         await save()
@@ -158,10 +173,9 @@ function promptFor(action) {
         await call('remove',{id})
         return
       }
-      if(action==='new') {
-        current={id:crypto.randomUUID(),name:values[0],history:{},media:{},cards:[]}
-        decks.push(current)
-      } else current.cards.push({fields:values,section,text:true})
+      checkpoint()
+      current={id:crypto.randomUUID(),name:values[0],history:{},media:{},cards:[]}
+      decks.push(current)
       await save()
       browse()
     })
@@ -183,7 +197,10 @@ function act(action) {
       case 'home': return home()
       case 'activity': return activity()
       case 'cancel': return modal.close()
-      case 'new': case 'add': case 'delete': return promptFor(op)
+      case 'new': case 'delete': return promptFor(op)
+      case 'add': return editFields('add',current)
+      case 'more': return more()
+      case 'manage': return more({d:current,c:visibleCards[n]})
       case 'deck': current=decks[n];section='';return browse()
       case 'exit': return current?browse():home()
       case 'study': return study()
@@ -192,6 +209,8 @@ function act(action) {
       case 'import': {
         const d=await call('import')
         if(!d)return
+        if(d.error)return notify(d.error)
+        clearHistory()
         d.history={}
         if(decks.some(x=>x.name===d.name)) d.name+=' (copy)'
         decks.push(d)
@@ -205,17 +224,10 @@ function act(action) {
   })
 }
 async function load() {
-  try {decks=await call('load');home()}
+  try {decks=await call('load');clearHistory();home()}
   catch(e){main.textContent=e.message;busy=true;$('#library').disabled=$('#activity').disabled=true}
 }
 $('#library').onclick=()=>act('home')
 $('#activity').onclick=()=>act('activity')
 document.onclick=e=>{const button=e.target.closest('[data-action]');if(button)act(button.dataset.action)}
-document.onkeydown=e=>{
-  if(page!=='review'||e.metaKey||e.ctrlKey||e.altKey||e.repeat)return
-  if(e.code==='Space'){e.preventDefault();if(!session.show)act('flip')}
-  if(session.show&&/^[1-4]$/.test(e.key))act('rate:'+(+e.key-1))
-  if(e.key==='Escape')act('exit')
-}
-setInterval(()=>{if(!busy&&!modal.open){if(page==='home')home();if(page==='browse')$('[data-action=study]').disabled=!(selected().filter(due).length);if(page==='browse')$('[data-action=study]').textContent='Study '+selected().filter(due).length+' due'}},30000)
-load()
+setInterval(()=>{if(!busy&&!modal.open){if(page==='home'&&document.activeElement===document.body)home();if(page==='browse')$('[data-action=study]').disabled=!(selected().filter(due).length);if(page==='browse')$('[data-action=study]').textContent='Study '+selected().filter(due).length+' due'}},30000)

@@ -68,3 +68,17 @@ details .answer{margin-top:14px;font-size:16px}
 .track{height:9px;border-radius:6px;background:#eef3ed;overflow:hidden;flex:1}
 .track div{height:100%;background:#53947b}
 @media(max-width:900px){.hero:before{background:linear-gradient(90deg,#e1f1e6 20%,#e1f1e6e8 41%,transparent 78%)}.option{padding:18px;gap:12px}nav,main{width:92%}}
+dialog h2{margin-bottom:18px}
+dialog select{margin-bottom:16px;max-width:100%}
+dialog label{display:block;font-weight:550}
+dialog textarea,dialog input{font-weight:400}
+dialog kbd,button:not(.primary) kbd{background:#edf3ee;border:1px solid #d5e0d7;color:#305748}
+.commands button,#choices button{width:100%;margin:4px 0;justify-content:space-between;padding:8px 12px;border:0}
+#choices{max-height:42vh;overflow:auto}
+#keys{font-size:13px}
+.flag{font-weight:600}
+.f1{color:#ab3026}.f2{color:#af5200}.f3{color:#117348}.f4{color:#195fb6}.f5{color:#bb3867}.f6{color:#087a83}.f7{color:#7943bb}
+summary:focus-visible,button:focus-visible{outline:3px solid #559b83;outline-offset:3px}
+.guide{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center}
+.guide kbd{justify-self:end}
+.guide h3{grid-column:span 2;margin-top:8px}

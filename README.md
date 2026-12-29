@@ -28,3 +28,34 @@ The importer reads collection.anki2 and collection.anki21 packages with a JSON m
 ## Test
 
 Run `bash smoke.sh` in a graphical Mac session to build and exercise a separate test copy under .build. To check a package without changing the library, run `Grove.app/Contents/MacOS/Grove --test "/path/to/deck.apkg"`.
+
+## Keyboard shortcuts on macOS
+
+Press **?** or **F1** for the in-app guide. Shortcuts pause while you type in card fields and search boxes. Escape leaves search. Command+Enter saves a form. Repeated keydown events do not rate cards.
+
+| Scope | Keys | Action |
+| --- | --- | --- |
+| Navigation | D, S, A, B, T | Decks, overview/start review, add card, browse active deck, activity |
+| Decks | /, arrows, Return | Filter by deck name and open a deck |
+| Overview | O, C, U | Options, review ahead, unbury |
+| Filtering | F, R, E | Build a temporary filter, rebuild, clear (outside a focused card) |
+| Files | ⌘⇧I, ⌘E | Import package, export tab-separated text |
+| Review | Space or Return | Reveal, then rate Good |
+| Review | 1, 2, 3, 4 | Again, Hard, Good, Easy |
+| Review | U or ⌘Z, ⌘⇧Z | Undo, redo |
+| Review | E, M, I, ⌘⌥I | Edit, more actions, card info, previous card info |
+| Review | *, ⌘1 through ⌘7 | Mark note, toggle flag |
+| Review | -, = | Bury card, bury note until local midnight |
+| Review | @, ! | Suspend card, suspend note. Use the same keys in the browser to resume |
+| Review | ⌘⌥N, ⌘⌥E, ⌘⌫, ⌘⇧D | Reset, copy, delete note with confirmation, set due date |
+| Review | R or F5, 5, 6, 7 | Replay audio, pause/resume, seek back/forward five seconds |
+| Review | ⇧V, V | Record locally for up to 60 seconds, play the last recording |
+| Review | ⇧A | Toggle auto advance. Shows the answer, then grades Again on timeout. Adjust seconds with O |
+| Browser | ⌘F, ⌘⇧L, ⌘N, ⌘P, Home, End | Find, focus list, next, previous, first, last |
+| Focused card | ⌘J, ⌘⇧J, ⌘K, ⌘⇧I | Toggle suspension, burial, mark, show info |
+| Focused card | ⌘⇧A, ⌘⌥⇧A, ⌘E, ⌘⇧E | Add tags, remove tags, add card, export |
+| View | ⌘+, ⌘−, ⌘0 | Zoom in, out, reset |
+
+Search supports plain text or one of is:due, is:suspended, is:buried, tag:marked, tag:NAME or flag:1 through flag:7. B browses one deck at a time. Click a summary or focus it with the keyboard for card actions. New imports retain Anki note IDs for sibling actions. Cards imported by earlier versions remain independent. Imported fields are edited as HTML. Undo history is in memory, up to 40 entries, and clears on import, deck deletion and restart. Microphone permission is requested only when recording. Grove removes the temporary recording on replacement or normal exit.
+
+Grove implements the standard review bindings and a subset of other Anki controls. It does not provide profiles, AnkiWeb sync, add-ons, template management, full editor formatting, batch browser operations or user-customized keymaps. Filters and review options are simplified. Export excludes media and scheduling.
