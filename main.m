@@ -1,0 +1,198 @@
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <sqlite3.h>
+
+// libarchive's public streaming API. macOS ships the library without headers.
+struct archive; struct archive_entry;
+extern struct archive *archive_read_new(void);
+extern int archive_read_support_format_zip(struct archive *);
+extern int archive_read_open_filename(struct archive *,const char *,size_t);
+extern int archive_read_next_header(struct archive *,struct archive_entry **);
+extern const char *archive_entry_pathname(struct archive_entry *);
+extern ssize_t archive_read_data(struct archive *,void *,size_t);
+extern int archive_read_free(struct archive *);
+
+static NSURL *root;
+static NSFileManager *fm;
+static id json(NSData *data) {
+    return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+}
+static NSString *column(sqlite3_stmt *s,int i) {
+    const unsigned char *v=sqlite3_column_text(s,i);
+    return v ? ([NSString stringWithUTF8String:(const char *)v] ?: @"") : @"";
+}
+static BOOL numeric(NSString *s) {
+    return s.length && [s rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location==NSNotFound;
+}
+static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
+    struct archive *a=archive_read_new();
+    archive_read_support_format_zip(a);
+    struct archive_entry *entry;
+    int status=archive_read_open_filename(a,url.fileSystemRepresentation,65536);
+    NSUInteger total=0;
+    while(status==0 && (status=archive_read_next_header(a,&entry))==0) {
+        const char *path=archive_entry_pathname(entry);
+        NSString *name=path ? [NSString stringWithUTF8String:path] : nil;
+        if([name isEqual:@"collection.anki21b"]) {
+            archive_read_free(a);
+            return @{@"error":@"Export again in Anki with “Support older Anki versions” enabled, then import that .apkg file."};
+        }
+        if(!numeric(name) && ![@[@"collection.anki2",@"collection.anki21",@"media"] containsObject:name]) continue;
+        @autoreleasepool {
+            NSMutableData *data=[NSMutableData data];
+            char buf[65536]; ssize_t n;
+            while((n=archive_read_data(a,buf,sizeof buf))>0) {
+                total+=n;
+                if(total>1024UL*1024*1024 || data.length>128*1024*1024) {
+                    archive_read_free(a);
+                    return @{@"error":@"Deck exceeds 1 GB or contains a file larger than 128 MB."};
+                }
+                [data appendBytes:buf length:n];
+            }
+            if(n<0 || ![data writeToURL:[dir URLByAppendingPathComponent:name] atomically:NO]) {status=-1;break;}
+        }
+    }
+    archive_read_free(a);
+    if(status!=1) return nil;
+    NSURL *db=[dir URLByAppendingPathComponent:@"collection.anki21"];
+    if(![fm fileExistsAtPath:db.path]) db=[dir URLByAppendingPathComponent:@"collection.anki2"];
+    sqlite3 *conn=NULL;
+    sqlite3_stmt *s=NULL;
+    NSMutableArray *cards=[NSMutableArray array];
+    NSDictionary *decks=nil;
+    int rc=SQLITE_ERROR;
+    if(sqlite3_open_v2(db.fileSystemRepresentation,&conn,SQLITE_OPEN_READONLY,NULL)==SQLITE_OK) {
+        sqlite3_exec(conn,"pragma trusted_schema=off",NULL,NULL,NULL);
+        if(sqlite3_prepare_v2(conn,"SELECT decks FROM col LIMIT 1",-1,&s,NULL)==SQLITE_OK && sqlite3_step(s)==SQLITE_ROW)
+            decks=json([column(s,0) dataUsingEncoding:NSUTF8StringEncoding]);
+        sqlite3_finalize(s);
+        if(sqlite3_prepare_v2(conn,"SELECT c.did,c.ord,n.flds FROM cards c JOIN notes n ON n.id=c.nid ORDER BY c.id",-1,&s,NULL)==SQLITE_OK) {
+            while((rc=sqlite3_step(s))==SQLITE_ROW) {
+                NSArray *fields=[column(s,2) componentsSeparatedByString:@"\x1f"];
+                NSString *section=decks[column(s,0)][@"name"] ?: @"";
+                [cards addObject:@{@"section":section,@"ord":@(sqlite3_column_int(s,1)),@"fields":fields}];
+            }
+        }
+        sqlite3_finalize(s);
+    }
+    sqlite3_close(conn);
+    [fm removeItemAtURL:db error:nil];
+    [fm removeItemAtURL:[dir URLByAppendingPathComponent:@"collection.anki2"] error:nil];
+    if(rc!=SQLITE_DONE || !cards.count) return nil;
+    NSDictionary *map=json([NSData dataWithContentsOfURL:[dir URLByAppendingPathComponent:@"media"]]);
+    NSMutableDictionary *media=[NSMutableDictionary dictionary];
+    for(NSString *key in map) if(numeric(key) && [map[key] isKindOfClass:NSString.class]) media[map[key]]=key;
+    return @{@"name":url.lastPathComponent.stringByDeletingPathExtension,@"cards":cards,@"media":media,@"id":dir.lastPathComponent};
+}
+
+@interface Grove:NSObject<NSApplicationDelegate,WKScriptMessageHandlerWithReply,WKURLSchemeHandler,WKNavigationDelegate>
+@property NSWindow *window;
+@property WKWebView *web;
+@end
+@implementation Grove
+-(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app {return YES;}
+-(void)applicationDidFinishLaunching:(NSNotification *)note {
+    NSMenu *bar=[NSMenu new];
+    NSMenu *app=[NSMenu new],*edit=[[NSMenu alloc] initWithTitle:@"Edit"];
+    [bar addItem:[NSMenuItem new]]; bar.itemArray.lastObject.submenu=app;
+    [app addItemWithTitle:@"Quit Grove" action:@selector(terminate:) keyEquivalent:@"q"];
+    [bar addItem:[NSMenuItem new]]; bar.itemArray.lastObject.submenu=edit;
+    for(NSString *label in @[@"Undo",@"Cut",@"Copy",@"Paste",@"Select All"]) {
+        NSString *key=@{@"Undo":@"z",@"Cut":@"x",@"Copy":@"c",@"Paste":@"v",@"Select All":@"a"}[label];
+        NSString *action=[label isEqual:@"Select All"]?@"selectAll":label.lowercaseString;
+        [edit addItemWithTitle:label action:NSSelectorFromString([action stringByAppendingString:@":"]) keyEquivalent:key];
+    }
+    NSApp.mainMenu=bar;
+    WKWebViewConfiguration *config=[WKWebViewConfiguration new];
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"grove"];
+    [config setURLSchemeHandler:self forURLScheme:@"grove"];
+    self.web=[[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
+    self.web.navigationDelegate=self;
+    self.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1080,720) styleMask:15 backing:NSBackingStoreBuffered defer:NO];
+    self.window.releasedWhenClosed=NO;
+    self.window.title=@"Grove";
+    self.window.minSize=NSMakeSize(800,560);
+    self.window.contentView=self.web;
+    [self.window center];
+    [self.window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+    NSURL *path=NSBundle.mainBundle.resourceURL;
+    [self.web loadFileURL:[path URLByAppendingPathComponent:@"index.html"] allowingReadAccessToURL:path];
+}
+-(void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))handler {
+    handler(action.request.URL.isFileURL && [action.request.URL.lastPathComponent isEqual:@"index.html"] ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+-(void)webView:(WKWebView *)web stopURLSchemeTask:(id<WKURLSchemeTask>)task {}
+-(void)webView:(WKWebView *)web startURLSchemeTask:(id<WKURLSchemeTask>)task {
+    NSURL *u=task.request.URL;
+    NSArray *parts=u.pathComponents;
+    if(parts.count==4 && [[NSUUID alloc] initWithUUIDString:parts[1]] && numeric(parts[2])) {
+        NSURL *file=[[root URLByAppendingPathComponent:parts[1]] URLByAppendingPathComponent:parts[2]];
+        NSData *data=[NSData dataWithContentsOfURL:file];
+        NSString *mime=[UTType typeWithFilenameExtension:parts[3]].preferredMIMEType;
+        if(data && ([mime hasPrefix:@"image/"] || [mime hasPrefix:@"audio/"])) {
+            [task didReceiveResponse:[[NSURLResponse alloc] initWithURL:u MIMEType:mime expectedContentLength:data.length textEncodingName:nil]];
+            [task didReceiveData:data]; [task didFinish]; return;
+        }
+    }
+    [task didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorFileDoesNotExist userInfo:nil]];
+}
+-(void)userContentController:(WKUserContentController *)ctl didReceiveScriptMessage:(WKScriptMessage *)msg replyHandler:(void (^)(id,NSString *))reply {
+    if(!msg.frameInfo.mainFrame) {reply(nil,@"Invalid frame");return;}
+    NSDictionary *body=msg.body;
+    NSString *op=body[@"op"];
+    NSURL *store=[root URLByAppendingPathComponent:@"library.json"];
+    if([op isEqual:@"load"]) {
+        if(![fm fileExistsAtPath:store.path]) {reply(@[],nil);return;}
+        id data=json([NSData dataWithContentsOfURL:store]);
+        reply(data,data?nil:@"Cannot read library. Check your Application Support/Grove folder.");return;
+    }
+    if([op isEqual:@"save"]) {
+        NSError *err=nil;
+        NSData *data=[NSJSONSerialization dataWithJSONObject:body[@"decks"] options:0 error:&err];
+        if([data writeToURL:store options:NSDataWritingAtomic error:&err]) reply(@YES,nil);
+        else reply(nil,err.localizedDescription ?: @"Could not save your library.");
+        return;
+    }
+    if([op isEqual:@"remove"] && [[NSUUID alloc] initWithUUIDString:body[@"id"]]) {
+        [fm removeItemAtURL:[root URLByAppendingPathComponent:body[@"id"]] error:nil];
+        reply(@YES,nil);return;
+    }
+    NSOpenPanel *panel=NSOpenPanel.openPanel;
+    panel.allowedContentTypes=@[[UTType typeWithFilenameExtension:@"apkg"]];
+    [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result){
+        if(result!=NSModalResponseOK) {reply(@NO,nil);return;}
+        NSURL *file=panel.URL;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+            NSURL *dir=[root URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+            [fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
+            NSDictionary *package=nil;
+            @try {package=readPackage(file,dir);} @catch(NSException *exception) {}
+            if(!package || package[@"error"]) [fm removeItemAtURL:dir error:nil];
+            dispatch_async(dispatch_get_main_queue(),^{reply(package,package?nil:@"Invalid or empty package. Try an Anki legacy .apkg export.");});
+        });
+    }];
+}
+@end
+int main(int argc,char **argv) {
+    @autoreleasepool {
+        fm=NSFileManager.defaultManager;
+        root=[[[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject] URLByAppendingPathComponent:@"Grove"];
+        if(argc==3 && !strcmp(argv[1],"--test")) {
+            NSURL *dir=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+            [fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
+            NSDictionary *p=readPackage([NSURL fileURLWithPath:@(argv[2])],dir);
+            printf("%lu cards, %lu media\n",(unsigned long)[p[@"cards"] count],(unsigned long)[p[@"media"] count]);
+            [fm removeItemAtURL:dir error:nil];
+            return ![p[@"cards"] count];
+        }
+        [fm createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:nil];
+        Grove *delegate=[Grove new];
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        NSApp.delegate=delegate;
+        [NSApp run];
+    }
+    return 0;
+}

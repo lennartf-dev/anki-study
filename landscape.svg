@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#b9dfdc"/><stop offset=".58" stop-color="#fff3cd"/></linearGradient>
+<linearGradient id="lake" x2="0" y2="1"><stop stop-color="#bee1cf"/><stop offset="1" stop-color="#6daea5"/></linearGradient>
+<path id="pine" d="M0 0l-6 28 3-2-8 21 5-2-10 22 7-3-11 21 17-3v13h6V82l17 3-10-21 7 3L6 45l5 2-8-21 3 2z"/>
+<g id="wood"><use href="#pine" transform="translate(0 10) scale(.8)"/><use href="#pine" x="14"/><use href="#pine" transform="translate(28 22) scale(.65)"/><use href="#pine" transform="translate(40 14) scale(.8)"/></g>
+<filter id="grain"><feTurbulence baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+</defs>
+<path fill="url(#sky)" d="M0 0h760v280H0z"/>
+<circle cx="542" cy="85" r="44" fill="#ffe5a7"/>
+<g fill="#fff9de" opacity=".8"><path d="M335 74h130q-7-6-28-5-13-20-32-7-18-4-26 7zM584 52h105l-16-5q-11-14-26-6-21-3-27 6zM471 98h80l-33-4-21 1z"/></g>
+<path fill="#9fc7bf" d="M0 154L333 95l36 13 43-22 54 37 31-14 40 14 92-51 26 19 105-31v142H0"/>
+<path fill="#72aaa4" d="M180 169l179-52 37 12 55-32 19 12 13-1 67 46 61-36 59-35 33 19 57-31v119H180"/>
+<path fill="#e1ead5" d="M405 124l46-27 19 12 13-1 27 19-33-12-8 5-17-12-19 10 5-7zM621 112l49-29 33 19-27-8-3 6-12-4z"/>
+<path fill="#528c83" d="M0 140l335-14 94 18 62 25 94-19 64-29 111-19v106H0"/>
+<path fill="url(#lake)" d="M0 169h760v111H0z"/>
+<path fill="#ffeab8" d="M505 171h84l-52 3 27 3-49 2 45 4-68 3 37 2-29 4 48 2-29 3 40 2-73 3 32-6-50-3 38-5-24-3 33-4-12-4 22-2z"/>
+<path stroke="#e1f1d8" stroke-width="2" d="M403 183h51m124-7h34m-209 27h80m45 10h53m-192 6h52m-11 24h80m-32-13h56"/>
+<path fill="#397968" d="M0 117q333-23 440 48l37 9H0M760 115l-69 7-78 35-48 12h195"/>
+<g fill="#397968"><use href="#wood" transform="translate(629 120) scale(.42)"/><use href="#wood" transform="translate(647 98) scale(.58)"/><use href="#wood" transform="translate(357 110) scale(.6)"/></g>
+<path fill="#226356" d="M760 146l-90 16-53 20-67 9 210 4zM0 120l290 32 59 25 70 15 33 6H0"/>
+<g fill="#226356"><use href="#wood" transform="translate(604 145) scale(.43)"/><use href="#wood" transform="translate(635 110) scale(.78)"/><use href="#wood" transform="translate(672 82) scale(1.05)"/><use href="#wood" transform="translate(338 130) scale(.7)"/></g>
+<path fill="#124b42" d="M760 126q-40 39-78 63t-99 39l-89 52h266M0 140q311 19 365 71l133 69H0"/>
+<g fill="#124b42"><use href="#wood" transform="translate(593 164) scale(.8)"/><use href="#wood" transform="translate(637 118) scale(1.12)"/><use href="#wood" transform="translate(704 29) scale(1.8)"/></g>
+<path fill="#0c3e37" d="M760 179l-89 35-44 25-97 41h230"/>
+<g fill="#0c3e37"><use href="#wood" transform="translate(697 85) scale(1.85)"/><use href="#pine" transform="translate(649 135) scale(1.4)"/></g>
+<g fill="none" stroke="#35695e" stroke-linecap="round" stroke-width="2"><path d="M451 44q6-1 11 5 3-7 11-8m-49 14q5 0 8 4 2-5 8-6m35 7q4 0 7 3 2-4 7-5"/></g>
+<path filter="url(#grain)" opacity=".085" d="M0 0h760v280H0z"/>
+</svg>

@@ -1,0 +1,8 @@
+.build/
+*.app/
+*.apkg
+*.colpkg
+*.anki*
+*.sqlite*
+.DS_Store
+*.zip
