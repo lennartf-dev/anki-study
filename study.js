@@ -23,7 +23,8 @@ function view(name,html) {
   page=name
   $('time').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})
   $('#activity').classList.toggle('active',name==='activity')
-  $('#library').classList.toggle('active',name!=='activity')
+  $('#planner').classList.toggle('active',name==='planner')
+  $('#library').classList.toggle('active',!['activity','planner'].includes(name))
   main.innerHTML=html
   window.scrollTo(0,0)
 }
@@ -243,6 +244,7 @@ function act(action) {
       case 'split': return splitSemester()
       case 'home': return home()
       case 'activity': return activity()
+      case 'planner': return openPlanner()
       case 'cancel': return modal.close()
       case 'new': case 'delete': return promptFor(op)
       case 'add': return editFields('add',current)

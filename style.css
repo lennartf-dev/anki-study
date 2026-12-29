@@ -118,3 +118,36 @@ summary:focus-visible,button:focus-visible{outline:3px solid #559b83;outline-off
 .explorer .pager button{padding:10px}
 .explorer #cards details:last-child{border-bottom:0}
 @media(min-width:1050px){main:has(.explorer){width:92%;max-width:1360px}}
+
+/* Exam planner */
+.planner h1{margin:0 0 28px}
+.planColumns{display:grid;grid-template-columns:minmax(305px,37%) minmax(0,1fr);gap:4%}
+#examForm{align-self:start;margin:0;padding:24px}
+#examForm label{display:block;font-weight:550;margin-top:20px;font-size:14px}
+#examForm label span,#agenda h2 span{color:#697e74;font-size:13px;font-weight:400;margin-left:5px}
+#examForm input,#examForm select{display:block;width:100%;max-width:100%;margin:7px 0 0;font-size:15px;font-weight:400;min-height:44px}
+#examForm select{padding:9px 10px;text-overflow:ellipsis}
+#examForm .primary{flex:1}
+.dateField{position:relative}
+#examForm #examDate{padding-right:50px}
+#pickDate{position:absolute;right:3px;top:3px;border:0;padding:9px;color:#367263}
+#month{padding:8px 0;border-bottom:1px solid var(--line)}
+.monthTop{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+#month button{border:0;padding:0;min-height:30px}
+#month .monthTop button{font-size:22px;width:32px}
+.monthDays{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;gap:2px;font-size:13px}
+.monthDays span{color:#65776c;font-size:12px;padding:4px 0}
+#agenda h2{margin:8px 0 18px}
+#agenda h2 span{background:#e2eee5;display:inline-block;padding:3px 8px;border-radius:20px;vertical-align:middle}
+.emptyAgenda{padding:46px 24px;text-align:center;background:linear-gradient(130deg,#e1f1e6,#eff5ec);border:none}
+.examRow{display:flex;gap:10px;align-items:center;padding:18px 14px;background:white;border:1px solid var(--line);border-radius:15px;margin-top:12px}
+.examRow .plain{padding:7px;font-size:14px}
+.examRow .plain:hover{background:#eff4ee}
+.dateTile{flex:0 0 55px;text-align:center;padding:8px 0;color:#195a48;border-radius:12px;background:#e1f1e6}
+.dateTile span{display:block;text-transform:uppercase;font-size:12px;letter-spacing:1px;font-weight:600}
+.dateTile b{font-size:23px}
+.examInfo{flex:1;min-width:0;overflow-wrap:anywhere}
+.examInfo p{margin:3px 0 0;font-size:14px}
+.linkDeck{color:var(--green);font-size:13px;background:transparent;border:0;padding:4px 0 0;text-align:left;overflow-wrap:anywhere;max-width:100%}
+.linkDeck:hover{text-decoration:underline}
+@media(max-width:980px){nav time{display:none}#keys{margin-left:auto}.planColumns{gap:16px}.examRow{gap:5px}.examRow .plain{padding:5px}}

@@ -17,7 +17,7 @@ function checkpoint(){
 }
 function historyKey(redo){
   if((modal.open||!modal.contains(document.activeElement))&&editable(document.activeElement))return document.execCommand(redo?'redo':'undo')
-  if(modal.open||busy)return
+  if(modal.open||busy||page==='planner')return
   const from=redo?redoStack:undoStack
   if(!from.length)return notify(redo?'Nothing to redo':'Nothing to undo')
   run(async()=>{

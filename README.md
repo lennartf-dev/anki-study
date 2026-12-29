@@ -71,3 +71,9 @@ In a deck, use the arrows to expand or collapse individual branches, or choose *
 **Split by semester** appears when every card has a path beginning with the deck name followed by a numbered Semester group, with at least two distinct semesters. Confirm the preview to save a backup of the library JSON beside the original and create independent semester decks. The split preserves card data and schedules, shares the original media folder, and keeps any pre-split aggregate review totals on the first semester so Activity counts them once. Deleting the final deck using the folder removes its media. Keep a separate backup of the complete Grove directory.
 
 Run `bash smoke.sh --semesters "/absolute/path/to/library.json"` against an unsplit semester library on APFS to exercise the split on a temporary copy. The test checks card equality, study scope, collapse behavior, backup contents and media availability after removing one test deck.
+
+## Exam Planner
+
+Open **Exam Planner**, enter the exam name and a date in DD.MM.YYYY format or use the calendar, then click **Add exam**. Optionally link a deck and choose nested sections. Click the link on an exam to open its study material. Upcoming exams appear in date order with a countdown. Expand Past exams to view older dates. Edit or delete entries without changing cards or scheduling.
+
+Dates are stored as calendar days in `~/Library/Application Support/Grove/exams.json`. Run `bash smoke.sh --exams` to test manual entry, the picker, editing, date ordering, restart persistence and deletion. Supply an optional second argument pointing to a Grove library.json file to test section links on an isolated copy.

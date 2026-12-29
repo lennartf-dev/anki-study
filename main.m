@@ -196,6 +196,23 @@ static NSArray *readLibrary(NSURL *store,NSError **err) {
     NSDictionary *body=msg.body;
     NSString *op=body[@"op"];
     NSURL *store=[root URLByAppendingPathComponent:@"library.json"];
+    if([op isEqual:@"loadExams"] || [op isEqual:@"saveExams"]) {
+        NSURL *path=[root URLByAppendingPathComponent:@"exams.json"];
+        NSError *err=nil;
+        if([op isEqual:@"loadExams"]) {
+            if(![fm fileExistsAtPath:path.path]) {reply(@[],nil);return;}
+            NSData *data=[NSData dataWithContentsOfURL:path options:0 error:&err];
+            id exams=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:&err]:nil;
+            if([exams isKindOfClass:NSArray.class])reply(exams,nil);
+            else reply(nil,err.localizedDescription?:@"Cannot read exams.json.");
+        } else {
+            if(![body[@"exams"] isKindOfClass:NSArray.class]) {reply(nil,@"Invalid exam list.");return;}
+            NSData *data=[NSJSONSerialization dataWithJSONObject:body[@"exams"] options:0 error:&err];
+            if(data && [data writeToURL:path options:NSDataWritingAtomic error:&err])reply(@YES,nil);
+            else reply(nil,err.localizedDescription?:@"Could not save your exams.");
+        }
+        return;
+    }
     if([op isEqual:@"zoom"]) {
         int step=[body[@"step"] intValue];
         self.web.pageZoom=step?MAX(.6,MIN(2,self.web.pageZoom+.1*step)):1;
