@@ -23,8 +23,9 @@ function view(name,html) {
   page=name
   $('time').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})
   $('#activity').classList.toggle('active',name==='activity')
+  $('#daily').classList.toggle('active',name==='daily')
   $('#planner').classList.toggle('active',name==='planner')
-  $('#library').classList.toggle('active',!['activity','planner'].includes(name))
+  $('#library').classList.toggle('active',!['activity','planner','daily'].includes(name))
   main.innerHTML=html
   window.scrollTo(0,0)
 }
@@ -194,6 +195,10 @@ async function rate(i) {
   const days=intervals(c,d)[i], date=new Date(), key=day(date)
   if(days) date.setDate(date.getDate()+days)
   else date.setMinutes(date.getMinutes()+1)
+  if(c.studiedOn!==key){
+    c.firstStudyToday=!c.due
+    c.studiedOn=key
+  }
   Object.assign(c,{days,due:date.getTime()})
   d.history[key]=(d.history[key]||0)+1
   await save()
@@ -244,6 +249,7 @@ function act(action) {
       case 'split': return splitSemester()
       case 'home': return home()
       case 'activity': return activity()
+      case 'daily': return openDaily()
       case 'planner': return openPlanner()
       case 'cancel': return modal.close()
       case 'new': case 'delete': return promptFor(op)
@@ -251,7 +257,7 @@ function act(action) {
       case 'more': return more()
       case 'manage': return more({d:current,c:visibleCards[n]})
       case 'deck': current=decks[n];section='';return browse()
-      case 'exit': return session?.fromPlanner?openPlanner():current?browse():home()
+      case 'exit': return session?.fromDaily?openDaily():session?.fromPlanner?openPlanner():current?browse():home()
       case 'study': return study()
       case 'flip': return review(true)
       case 'rate': return rate(+n)

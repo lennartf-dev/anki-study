@@ -43,7 +43,7 @@ function examCards(links){
   }
   return result
 }
-function chooseMaterial(initial,apply){
+function chooseMaterial(initial,apply,options={}){
   let picked=initial.slice()
   const expanded=new Set(),nodes=[]
   const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'})
@@ -56,13 +56,23 @@ function chooseMaterial(initial,apply){
     item.children=[...node.children.values()].sort((a,b)=>collator.compare(a.label,b.label)).map(child=>build(d,child))
     return item
   }
-  const roots=decks.map(d=>build(d,sectionTree(d).root))
-  dialog('Choose study material',`
+  const roots=[]
+  for(const d of decks){
+    const allowed=options.within?.filter(link=>link.deck===d.id)
+    if(allowed&&!allowed.length)continue
+    const {root,paths}=sectionTree(d)
+    if(!allowed||allowed.some(link=>!link.section))roots.push(build(d,root))
+    else for(const link of allowed){
+      const node=paths.get(link.section)
+      if(node)roots.push(build(d,{...node,label:scopeName(link)}))
+    }
+  }
+  dialog(options.title||'Choose study material',`
     <p>Expand a deck to find a subject or lecture. Check items across decks. A checked parent includes everything inside it.</p>
     <input autofocus id="scopeSearch" type="search" placeholder="Find a subject or section" aria-label="Find a subject or section">
     <div id="scopeTree"></div>
     <div class="scopeFooter"><b id="scopeCount" aria-live="polite"></b><button class="plain" id="clearScopes" type="button">Clear all</button></div>`,
-    'Apply selection',()=>apply(picked))
+    options.submit||'Apply selection',()=>apply(picked))
   const tree=$('#scopeTree')
   function draw(){
     const query=$('#scopeSearch').value.trim().toLowerCase()
@@ -88,6 +98,7 @@ function chooseMaterial(initial,apply){
     tree.scrollTop=offset
     $('#scopeCount').textContent=picked.length+' selected · '+examCards(picked).length+' cards'
     $('#clearScopes').disabled=!picked.length
+    if(options.required)modal.querySelector('.primary').disabled=!picked.length
   }
   tree.onclick=e=>{
     const button=e.target.closest('button')
@@ -117,14 +128,16 @@ function examLink(exam){
   if(exam.section&&!deck.cards.some(c=>c.section===exam.section||c.section?.startsWith(exam.section+'::')))return null
   return deck
 }
-async function openPlanner(){
-  let data
-  try{
-    data=(await call('loadExams')).map(normalizeExam)
+async function readExams(){
+    const data=(await call('loadExams')).map(normalizeExam)
     if(!data.every(x=>x&&typeof x.name==='string'&&typeof x.id==='string'&&
         typeof x.date==='string'&&parseExamDate(x.date)===x.date&&x.date)||
         new Set(data.map(x=>x.id)).size!==data.length)throw Error('Invalid exam data.')
-  }catch(error){
+    return data
+}
+async function openPlanner(){
+  let data
+  try{data=await readExams()}catch(error){
     notify('Could not open the exam planner. '+error.message)
     return
   }

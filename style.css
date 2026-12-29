@@ -169,3 +169,37 @@ dialog:has(#scopeTree){width:min(650px,92vw);padding:24px}
 dialog:has(#scopeTree) .actions{margin-top:8px}
 .examInfo .linkDeck{display:block;margin:5px 0;line-height:1.35}
 .examStudy{margin-top:12px;padding:9px 13px;font-size:14px}
+
+/* Daily study plan */
+@media(max-width:1130px){nav time{display:none}#keys{margin-left:auto}}
+@media(max-width:870px){nav{gap:3px}nav button{padding:9px 10px}nav strong{margin-right:12px}#keys kbd{display:none}}
+.dailyPage{max-width:900px;margin:auto}
+.planLine,.modeSwitch,.dateNav,.goalLine,.goalInput{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.modeSwitch,.dateNav{gap:4px}
+.modeSwitch{background:#e8eee8;border-radius:12px;padding:4px}
+.modeSwitch button,.dateNav button{background:transparent;border:0;padding:10px 16px}
+.modeSwitch button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #193e3514}
+.daySummary{background:linear-gradient(115deg,#ddf0e2,#edf4df);padding:24px 28px;border-radius:20px;margin-top:18px}
+.daySummary h2{margin-top:12px;font-size:30px}
+.daySummary p{font-size:14px;color:#426255;margin-bottom:0}
+.dateNav button{padding:6px 12px;background:#ffffffa8}
+.dayHeading{margin-top:30px}
+.dailyPage progress{display:block;width:100%;height:8px;appearance:none;-webkit-appearance:none;border:0;margin:16px 0;border-radius:10px;overflow:hidden}
+.dailyPage progress::-webkit-progress-bar{background:#e6eee7}
+.daySummary progress::-webkit-progress-bar{background:#ffffffbb}
+.dailyPage progress::-webkit-progress-value{background:#26775e;border-radius:10px}
+.subjectPlan h3{margin-top:5px;font-size:21px}
+.subjectPlan b,.goalLine b,.examChoice button{flex-shrink:0}
+.goalLine{padding:7px 0;color:#526b61;font-size:14px;overflow-wrap:anywhere}
+.subjectPlan .actions{margin-top:14px}
+.subjectPlan .primary{margin-left:auto}
+.dayEmpty{text-align:center;padding:32px}
+.dayEmpty button{margin:18px auto 0}
+.examChoice{padding:14px 20px}
+dialog:has(#amounts){width:min(560px,92vw)}
+dialog .goalInput{display:flex;margin:14px 0;font-size:14px;overflow-wrap:anywhere}
+.goalInput small{display:block;margin-top:5px;letter-spacing:0;text-transform:none;font-weight:400}
+.goalInput input{width:90px;flex-shrink:0;margin:0}
+#amounts{max-height:37vh;overflow:auto}
+.subjectPlan .actions{flex-wrap:wrap}
+@media(max-width:850px){.subjectPlan .actions button{padding:10px 12px}}

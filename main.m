@@ -196,20 +196,21 @@ static NSArray *readLibrary(NSURL *store,NSError **err) {
     NSDictionary *body=msg.body;
     NSString *op=body[@"op"];
     NSURL *store=[root URLByAppendingPathComponent:@"library.json"];
-    if([op isEqual:@"loadExams"] || [op isEqual:@"saveExams"]) {
-        NSURL *path=[root URLByAppendingPathComponent:@"exams.json"];
+    BOOL plans=[op isEqual:@"loadPlans"] || [op isEqual:@"savePlans"];
+    if(plans || [op isEqual:@"loadExams"] || [op isEqual:@"saveExams"]) {
+        NSURL *path=[root URLByAppendingPathComponent:plans?@"plans.json":@"exams.json"];
         NSError *err=nil;
-        if([op isEqual:@"loadExams"]) {
+        if([op isEqual:@"loadExams"] || [op isEqual:@"loadPlans"]) {
             if(![fm fileExistsAtPath:path.path]) {reply(@[],nil);return;}
             NSData *data=[NSData dataWithContentsOfURL:path options:0 error:&err];
             id exams=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:&err]:nil;
             if([exams isKindOfClass:NSArray.class])reply(exams,nil);
-            else reply(nil,err.localizedDescription?:@"Cannot read exams.json.");
+            else reply(nil,err.localizedDescription?:@"Cannot read saved planner data.");
         } else {
-            if(![body[@"exams"] isKindOfClass:NSArray.class]) {reply(nil,@"Invalid exam list.");return;}
-            NSData *data=[NSJSONSerialization dataWithJSONObject:body[@"exams"] options:0 error:&err];
+            if(![body[plans?@"plans":@"exams"] isKindOfClass:NSArray.class]) {reply(nil,@"Invalid planner data.");return;}
+            NSData *data=[NSJSONSerialization dataWithJSONObject:body[plans?@"plans":@"exams"] options:0 error:&err];
             if(data && [data writeToURL:path options:NSDataWritingAtomic error:&err])reply(@YES,nil);
-            else reply(nil,err.localizedDescription?:@"Could not save your exams.");
+            else reply(nil,err.localizedDescription?:@"Could not save planner data.");
         }
         return;
     }

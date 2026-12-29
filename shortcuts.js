@@ -8,7 +8,7 @@ function snapshot(){
   if(reviewing)decks.forEach((d,i)=>d.cards.forEach((c,j)=>positions.set(c,[i,j])))
   return JSON.stringify({decks,page,section,filterDeck,deck:decks.indexOf(current),
     queue:reviewing?session.queue.map(({c})=>positions.get(c)):null,
-    index:session?.index,show:session?.show,fromPlanner:session?.fromPlanner})
+    index:session?.index,show:session?.show,fromDaily:session?.fromDaily,fromPlanner:session?.fromPlanner})
 }
 function checkpoint(){
   redoStack.length=0
@@ -17,7 +17,7 @@ function checkpoint(){
 }
 function historyKey(redo){
   if((modal.open||!modal.contains(document.activeElement))&&editable(document.activeElement))return document.execCommand(redo?'redo':'undo')
-  if(modal.open||busy||page==='planner')return
+  if(modal.open||busy||page==='planner'||page==='daily')return
   const from=redo?redoStack:undoStack
   if(!from.length)return notify(redo?'Nothing to redo':'Nothing to undo')
   run(async()=>{
@@ -31,7 +31,7 @@ function historyKey(redo){
     session=null
     await save()
     if(state.queue){
-      session={index:state.index,fromPlanner:state.fromPlanner,queue:state.queue.map(([i,j])=>({d:decks[i],c:decks[i].cards[j]}))}
+      session={index:state.index,fromDaily:state.fromDaily,fromPlanner:state.fromPlanner,queue:state.queue.map(([i,j])=>({d:decks[i],c:decks[i].cards[j]}))}
       review(state.show)
     }else if(state.page==='activity')activity()
     else if(current)browse()

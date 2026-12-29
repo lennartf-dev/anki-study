@@ -77,3 +77,13 @@ Run `bash smoke.sh --semesters "/absolute/path/to/library.json"` against an unsp
 Open **Exam Planner**, enter the exam name and a date in DD.MM.YYYY format or use the calendar, then click **Add exam**. Use **Choose sections** to search and expand multiple decks. Click a branch name to expand it and tick only the subjects or lectures you want. Checking a parent includes all descendants. Uncheck it to narrow the selection. Click **Apply selection** and save the exam. Each link opens that section separately, and **Study** reviews the combined due cards once each. Existing single-section links remain supported. Upcoming exams appear in date order with a countdown. Expand Past exams to view older dates. Edit or delete entries without changing cards or scheduling.
 
 Dates are stored as calendar days in `~/Library/Application Support/Grove/exams.json`. Run `bash smoke.sh --exams` to test manual entry, the picker, editing, date ordering, restart persistence and deletion. Supply an optional second argument pointing to a Grove library.json file to test section links on an isolated copy.
+
+## Daily study plan
+
+Open **Study Plan**. With no linked exams, start in Manual and choose **Add subject**. Expand any deck, check the lectures, then set the subject name and a card count for each lecture. You can also choose lectures directly under an upcoming exam. Use the date arrows to prepare future days. Change lectures or edit counts at any time. Manual targets are saved by day, even when switching modes. Avoid overlapping subject selections on the same day. A manual queue takes due reviews first, then new cards, then early reviews if needed to fill the target. Ratings affect the normal schedule.
+
+Automatic mode uses upcoming exams. The earliest exam takes precedence for shared cards. It schedules due reviews and divides the remaining new cards by the number of calendar days before each exam, rounding up. On exam day any remaining new cards are included. Missed work is recalculated from the remaining cards the next day. Automatic and manual plans are alternatives, with shared progress.
+
+Start each subject separately. A rating counts that card once for the day, including ratings made outside Study Plan. To repeat a card rated Again, return to its deck when due. Plans use local calendar days. Daily settings and manual targets live in plans.json alongside exams.json. Rating progress is part of the library, so undo restores it with the card schedule.
+
+Run `bash smoke.sh --daily` to test pacing, overlaps, manual targets, progress, undo, editing and restart persistence. An optional second argument pointing to a library.json copy enables an additional section picker check.
