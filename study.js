@@ -64,20 +64,52 @@ function render(html,d) {
     if(['script','style','iframe','object'].includes(tag)) return ''
     if(tag==='img'||tag==='audio') {
       let name=node.getAttribute('src')||''
-      try{name=decodeURIComponent(name)}catch{}
+      if(!Object.hasOwn(d.media,name))try{name=decodeURIComponent(name)}catch{}
       const id=d.media[name], ext=name.split('.').pop()
       if(!/^\d+$/.test(id)||!/^\w+$/.test(ext)) return '<em>Missing media</em>'
       const src='grove://media/'+d.id+'/'+id+'/'+ext
       return tag==='img'?'<img loading="lazy" src="'+src+'">':'<audio controls preload="none" src="'+src+'"></audio>'
     }
+    if(tag==='grove-box'){
+      const rect=['left','top','width','height'].map(k=>Number(node.getAttribute(k)))
+      if(!rect.every(n=>Number.isFinite(n)&&n>=0&&n<=1))return ''
+      const style=rect.map((n,i)=>['left','top','width','height'][i]+':'+(n*100)+'%').join(';')
+      return '<span class="mask '+(node.hasAttribute('active')?'target':'')+'" style="'+style+'"></span>'
+    }
     if(['hr','br'].includes(tag)) return '<'+tag+'>'
     const inner=Array.from(node.childNodes,clean).join('')
+    if(tag==='grove-stack')return '<div class="stack">'+inner+'</div>'
+    if(tag==='li'&&node.classList.contains('ok'))return '<li class="correct">✓ '+inner+'</li>'
+    if(tag==='span'&&node.classList.contains('key'))return ''
     return /^(div|b|strong|i|em|p|u|s|ol|ul|li|table|tbody|tr|th|td|sup|sub|code|pre|mark|h[1-6])$/.test(tag)?'<'+tag+'>'+inner+'</'+tag+'>':inner
   }
   return Array.from(template.content.childNodes,clean).join('')
 }
 function sides(c) {
   if(c.text) return c.fields.map(v=>esc(v).replaceAll('\n','<br>'))
+  const f=c.fields
+  const lines=items=>items.filter(Boolean).join('<br>')
+  if(c.layout==='Front,FrontImage,Topic,Core,Back,Images,Source')
+    return [lines([f[0],f[1]]),lines([f[3],f[4],f[5],f[2],f[6]])]
+  if(c.layout==='ID,Topic,Source,Count,Question,Context,FrontOptions,BackOptions,Why')
+    return [lines([f[4],f[5],f[3],f[6]]),lines([f[7],f[8],f[1],f[2]])]
+  if(c.layout?.startsWith('ID (hidden),Header,Image,Question Mask,')){
+    const mask=i=>'<grove-stack>'+f[2]+f[i]+'</grove-stack>'
+    return [lines([f[1],mask(3),f[4]]),lines([mask(9),...f.slice(5,9)])]
+  }
+  if(c.layout?.startsWith('Occlusion,Image,Header,')&&f[0].includes('image-occlusion:rect:')){
+    const boxes=Array.from(f[0].matchAll(/\{\{c(\d+)::image-occlusion:rect:([^}]+)\}\}/g))
+    const image=answer=>{
+      const masks=boxes.map(([,number,params])=>{
+        const active=+number===c.ord+1
+        const rect=Object.fromEntries(params.split(':').map(p=>p.split('=')))
+        if(active?answer:rect.oi!=='1')return ''
+        return '<grove-box '+(active?'active ':'')+['left','top','width','height'].map(k=>k+'="'+Number(rect[k])+'"').join(' ')+'></grove-box>'
+      }).join('')
+      return '<grove-stack>'+f[1]+masks+'</grove-stack>'
+    }
+    return [lines([f[2],image(false)]),lines([image(true),...f.slice(3)])]
+  }
   const [front,back='',...extra]=c.fields
   const cloze=/\{\{c(\d+)::([\s\S]*?)(?:::(.*?))?\}\}/gi
   const more=extra.map(v=>'<p>'+v+'</p>').join('')
@@ -88,33 +120,44 @@ function sides(c) {
   return c.ord===1?[back,front+more]:[front,back+more]
 }
 function selected() {
-  const available=current.cards.filter(c=>!section||c.section===section)
+  const available=current.cards.filter(c=>!section||c.section===section||c.section?.startsWith(section+'::'))
   return filterDeck?.deck===current.id?available.filter(c=>matchesCard(c,filterDeck.query)):available
 }
 function browse() {
   lastDeck=current.id
   session=null
   if(filterDeck?.deck!==current.id)filterDeck=null
-  const groups=[...new Set(current.cards.map(c=>c.section).filter(Boolean))]
+  const paths=new Set()
+  for(const path of new Set(current.cards.map(c=>c.section).filter(Boolean))){
+    const parts=path.split('::')
+    parts.forEach((_,i)=>paths.add(parts.slice(0,i+1).join('::')))
+  }
+  const groups=Array.from(paths).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))
   const count=selected().filter(due).length
   view('browse',`<button class="plain" data-action="home">← All decks</button>
   <div class="row"><h2 class="wrap">${esc(current.name)}</h2><button data-action="delete" class="danger">Delete deck</button></div>
-  <div class="row"><select id="section"><option value="">All sections</option>${groups.map(g=>`<option value="${esc(g)}" ${section===g?'selected':''}>${esc(g.split('::').pop())}</option>`).join('')}</select>
+  <div class="row"><select id="section"><option value="">All sections</option>${groups.map(g=>`<option value="${esc(g)}" ${section===g?'selected':''}>${esc(g.replaceAll('::',' › '))}</option>`).join('')}</select>
   <button data-action="add" style="margin-left:auto">＋ Add card</button><button data-action="study" class="primary" ${count?'':'disabled'}>Study ${count} due</button></div>
   ${filterDeck?'<p>Filtered deck · '+esc(filterDeck.query)+' · R to rebuild · E to clear</p>':''}
   <input type="search" placeholder="Search cards" id="search"><section id="cards" class="panel"></section>`)
   $('#section').onchange=e=>{section=e.target.value;browse()}
-  $('#search').oninput=list
+  $('#search').oninput=()=>list()
   list()
 }
-function list() {
+function list(offset=0) {
   const query=$('#search').value.toLowerCase()
   const cards=selected().filter(c=>matchesCard(c,query))
-  visibleCards=cards
-  $('#cards').innerHTML=cards.map((c,i)=>{
+  const limit=60
+  visibleCards=cards.slice(offset,offset+limit)
+  const pager=cards.length>limit?'<div class="pager"><button id="prev" '+(offset?'':'disabled')+'>← Previous</button><span>'+(offset+1)+'–'+(offset+visibleCards.length)+' of '+cards.length+'</span><button id="next" '+(offset+limit<cards.length?'':'disabled')+'>Next →</button></div>':''
+  $('#cards').innerHTML=pager+visibleCards.map((c,i)=>{
     const [q,a]=sides(c)
     return `<details data-index="${i}"><summary>${badges(c)}${render(q,current)}</summary><div class="answer">${render(a,current)}</div><p>${statusText(c)} ${esc(c.tags?.join(' ')||'')}</p><button data-action="manage:${i}">Card actions</button></details>`
   }).join('')||'<p>No cards here yet.</p>'
+  if(pager){
+    $('#prev').onclick=()=>list(offset-limit)
+    $('#next').onclick=()=>list(offset+limit)
+  }
 }
 function study(custom) {
   const queue=custom||(current?[current]:decks).flatMap(d=>(current?selected():d.cards).filter(due).map(c=>({c,d})))
@@ -207,14 +250,23 @@ function act(action) {
       case 'flip': return review(true)
       case 'rate': return rate(+n)
       case 'import': {
-        const d=await call('import')
+        const box=$('[role=status]')
+        clearTimeout(timer)
+        box.textContent='Importing deck and verifying media…'
+        box.hidden=false
+        let d
+        try {d=await call('import')} finally {box.hidden=true}
         if(!d)return
         if(d.error)return notify(d.error)
         clearHistory()
         d.history={}
         if(decks.some(x=>x.name===d.name)) d.name+=' (copy)'
         decks.push(d)
-        await save()
+        try {await save()}catch(error){
+          decks.pop()
+          await call('remove',{id:d.id})
+          throw error
+        }
         current=d
         section=''
         browse()

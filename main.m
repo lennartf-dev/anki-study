@@ -26,65 +26,62 @@ static NSString *column(sqlite3_stmt *s,int i) {
 static BOOL numeric(NSString *s) {
     return s.length && [s rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location==NSNotFound;
 }
+#import "package.h"
+
 static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
-    struct archive *a=archive_read_new();
-    archive_read_support_format_zip(a);
-    struct archive_entry *entry;
-    int status=archive_read_open_filename(a,url.fileSystemRepresentation,65536);
-    NSUInteger total=0;
-    while(status==0 && (status=archive_read_next_header(a,&entry))==0) {
-        const char *path=archive_entry_pathname(entry);
-        NSString *name=path ? [NSString stringWithUTF8String:path] : nil;
-        if([name isEqual:@"collection.anki21b"]) {
-            archive_read_free(a);
-            return @{@"error":@"Export again in Anki with “Support older Anki versions” enabled, then import that .apkg file."};
-        }
-        if(!numeric(name) && ![@[@"collection.anki2",@"collection.anki21",@"media"] containsObject:name]) continue;
-        @autoreleasepool {
-            NSMutableData *data=[NSMutableData data];
-            char buf[65536]; ssize_t n;
-            while((n=archive_read_data(a,buf,sizeof buf))>0) {
-                total+=n;
-                if(total>1024UL*1024*1024 || data.length>128*1024*1024) {
-                    archive_read_free(a);
-                    return @{@"error":@"Deck exceeds 1 GB or contains a file larger than 128 MB."};
-                }
-                [data appendBytes:buf length:n];
-            }
-            if(n<0 || ![data writeToURL:[dir URLByAppendingPathComponent:name] atomically:NO]) {status=-1;break;}
-        }
-    }
-    archive_read_free(a);
-    if(status!=1) return nil;
-    NSURL *db=[dir URLByAppendingPathComponent:@"collection.anki21"];
-    if(![fm fileExistsAtPath:db.path]) db=[dir URLByAppendingPathComponent:@"collection.anki2"];
+    NSDictionary *contents=extractPackage(url,dir);
+    if(contents[@"error"])return contents;
+    NSURL *db=[dir URLByAppendingPathComponent:contents[@"database"]];
+    BOOL modern=[contents[@"database"] isEqual:@"collection.anki21b"];
     sqlite3 *conn=NULL;
     sqlite3_stmt *s=NULL;
     NSMutableArray *cards=[NSMutableArray array];
     NSDictionary *decks=nil;
     int rc=SQLITE_ERROR;
-    if(sqlite3_open_v2(db.fileSystemRepresentation,&conn,SQLITE_OPEN_READONLY,NULL)==SQLITE_OK) {
+    // Exported databases are standalone snapshots, sometimes with a WAL-mode header.
+    NSString *uri=[db.absoluteString stringByAppendingString:@"?immutable=1"];
+    if(sqlite3_open_v2(uri.UTF8String,&conn,SQLITE_OPEN_READONLY|SQLITE_OPEN_URI,NULL)==SQLITE_OK) {
         sqlite3_exec(conn,"pragma trusted_schema=off",NULL,NULL,NULL);
-        if(sqlite3_prepare_v2(conn,"SELECT decks FROM col LIMIT 1",-1,&s,NULL)==SQLITE_OK && sqlite3_step(s)==SQLITE_ROW)
-            decks=json([column(s,0) dataUsingEncoding:NSUTF8StringEncoding]);
-        sqlite3_finalize(s);
-        if(sqlite3_prepare_v2(conn,"SELECT c.did,c.ord,n.flds,n.id,n.tags FROM cards c JOIN notes n ON n.id=c.nid ORDER BY c.id",-1,&s,NULL)==SQLITE_OK) {
+        NSMutableDictionary *layouts=[NSMutableDictionary dictionary];
+        if(modern) {
+            NSMutableDictionary *sections=[NSMutableDictionary dictionary];
+            if(sqlite3_prepare_v2(conn,"SELECT id,name FROM decks NOT INDEXED",-1,&s,NULL)==SQLITE_OK) {
+                while(sqlite3_step(s)==SQLITE_ROW)
+                    sections[column(s,0)]=@{@"name":[column(s,1) stringByReplacingOccurrencesOfString:@"\x1f" withString:@"::"]};
+            }
+            sqlite3_finalize(s);
+            decks=sections;
+            if(sqlite3_prepare_v2(conn,"SELECT ntid,name FROM fields ORDER BY ntid,ord",-1,&s,NULL)==SQLITE_OK) {
+                while(sqlite3_step(s)==SQLITE_ROW) {
+                    NSString *mid=column(s,0);
+                    if(!layouts[mid])layouts[mid]=[NSMutableArray array];
+                    [layouts[mid] addObject:column(s,1)];
+                }
+            }
+            sqlite3_finalize(s);
+        } else {
+            if(sqlite3_prepare_v2(conn,"SELECT decks FROM col LIMIT 1",-1,&s,NULL)==SQLITE_OK && sqlite3_step(s)==SQLITE_ROW)
+                decks=json([column(s,0) dataUsingEncoding:NSUTF8StringEncoding]);
+            sqlite3_finalize(s);
+        }
+        const char *sql="SELECT c.did,c.ord,n.flds,n.id,n.tags,n.mid FROM cards c JOIN notes n ON n.id=c.nid ORDER BY c.id";
+        if(sqlite3_prepare_v2(conn,sql,-1,&s,NULL)==SQLITE_OK) {
             while((rc=sqlite3_step(s))==SQLITE_ROW) {
                 NSArray *fields=[column(s,2) componentsSeparatedByString:@"\x1f"];
                 NSString *section=decks[column(s,0)][@"name"] ?: @"";
-                [cards addObject:@{@"section":section,@"ord":@(sqlite3_column_int(s,1)),@"fields":fields,@"note":column(s,3),@"tags":[[column(s,4) componentsSeparatedByString:@" "] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]],@"marked":@([column(s,4).lowercaseString containsString:@" marked "])}];
+                if(modern&&!section.length){rc=SQLITE_ERROR;break;}
+                NSString *layout=[layouts[column(s,5)] componentsJoinedByString:@","]?:@"";
+                [cards addObject:@{@"section":section,@"layout":layout,@"ord":@(sqlite3_column_int(s,1)),@"fields":fields,@"note":column(s,3),@"tags":[[column(s,4) componentsSeparatedByString:@" "] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]],@"marked":@([column(s,4).lowercaseString containsString:@" marked "])}];
             }
         }
         sqlite3_finalize(s);
     }
+    if(rc!=SQLITE_DONE)fprintf(stderr,"Read error %d %s %lu decks %lu cards\n",rc,sqlite3_errmsg(conn),(unsigned long)decks.count,(unsigned long)cards.count);
     sqlite3_close(conn);
     [fm removeItemAtURL:db error:nil];
     [fm removeItemAtURL:[dir URLByAppendingPathComponent:@"collection.anki2"] error:nil];
     if(rc!=SQLITE_DONE || !cards.count) return nil;
-    NSDictionary *map=json([NSData dataWithContentsOfURL:[dir URLByAppendingPathComponent:@"media"]]);
-    NSMutableDictionary *media=[NSMutableDictionary dictionary];
-    for(NSString *key in map) if(numeric(key) && [map[key] isKindOfClass:NSString.class]) media[map[key]]=key;
-    return @{@"name":url.lastPathComponent.stringByDeletingPathExtension,@"cards":cards,@"media":media,@"id":dir.lastPathComponent};
+    return @{@"name":url.lastPathComponent.stringByDeletingPathExtension,@"cards":cards,@"media":contents[@"media"],@"id":dir.lastPathComponent};
 }
 
 @interface Grove:NSObject<NSApplicationDelegate,WKScriptMessageHandlerWithReply,WKURLSchemeHandler,WKNavigationDelegate>
@@ -222,16 +219,18 @@ static NSDictionary *readPackage(NSURL *url, NSURL *dir) {
     panel.allowedContentTypes=@[[UTType typeWithFilenameExtension:@"apkg"]];
     [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result){
         if(result!=NSModalResponseOK) {reply(@NO,nil);return;}
-        NSURL *file=panel.URL;
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        [self importFile:panel.URL reply:reply];
+    }];
+}
+-(void)importFile:(NSURL *)file reply:(void (^)(id,NSString *))reply {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
             NSURL *dir=[root URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
             [fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
             NSDictionary *package=nil;
             @try {package=readPackage(file,dir);} @catch(NSException *exception) {}
             if(!package || package[@"error"]) [fm removeItemAtURL:dir error:nil];
-            dispatch_async(dispatch_get_main_queue(),^{reply(package,package?nil:@"Invalid or empty package. Try an Anki legacy .apkg export.");});
+            dispatch_async(dispatch_get_main_queue(),^{reply(package,package?nil:@"The Anki database is empty or unreadable. Check the original .apkg export.");});
         });
-    }];
 }
 @end
 int main(int argc,char **argv) {
@@ -242,6 +241,8 @@ int main(int argc,char **argv) {
             NSURL *dir=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
             [fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
             NSDictionary *p=readPackage([NSURL fileURLWithPath:@(argv[2])],dir);
+            if(p[@"error"])fprintf(stderr,"%s\n",[p[@"error"] UTF8String]);
+            printf("%lu sections, ",(unsigned long)[[NSSet setWithArray:[p[@"cards"] valueForKey:@"section"]] count]);
             printf("%lu cards, %lu media\n",(unsigned long)[p[@"cards"] count],(unsigned long)[p[@"media"] count]);
             [fm removeItemAtURL:dir error:nil];
             return ![p[@"cards"] count];

@@ -139,17 +139,17 @@ function editFields(mode,d,c){
   if(!d)return act('new')
   const fields=c?.fields||['','']
   const editing=mode==='edit'
-  const labels=['Question','Answer']
+  const labels=c?.layout?.split(',')||['Question','Answer']
   const deckSelect=editing?'':'<select aria-label="Deck">'+decks.map(deck=>'<option '+(deck===d?'selected':'')+' value="'+decks.indexOf(deck)+'">'+esc(deck.name)+'</option>').join('')+'</select>'
   dialog(editing?'Edit note':c?'Create copy':'Add a card',deckSelect+
     (c&&!c.text?'<p>Imported fields use Anki HTML. Keep media references intact.</p>':'')+
-    fields.map((f,i)=>'<label>'+(labels[i]||'Field '+(i+1))+'<textarea '+(!i?'autofocus required':'')+(!c&&i===1?' required':'')+' rows="3">'+esc(f)+'</textarea></label>').join(''),
+    fields.map((f,i)=>'<label>'+esc(labels[i]||'Field '+(i+1))+'<textarea '+(!i?'autofocus required':'')+(!c&&i===1?' required':'')+' rows="3">'+esc(f)+'</textarea></label>').join(''),
     editing?'Save changes':'Save card',values=>run(async()=>{
       checkpoint()
       if(editing)for(const card of siblings({d,c}))card.fields=values
       else {
         const dest=decks[+values.shift()]
-        const added={fields:values,section:dest===d?(c?.section||section):'',text:c?!!c.text:true,ord:c?.ord||0}
+        const added={fields:values,section:dest===d?(c?.section||section):'',text:c?!!c.text:true,ord:c?.ord||0,layout:c?.layout||''}
         if(c&&dest!==d&&!c.text){
           // Media identifiers belong to one package.
           if(values.some(v=>/<(?:img|audio)|\[sound:/i.test(v))) {

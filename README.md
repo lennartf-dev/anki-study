@@ -11,11 +11,11 @@ bash build.sh
 open Grove.app
 ```
 
-The build produces a locally signed app. Move it to Applications if desired.
+The first build downloads the pinned Zstandard 1.5.7 archive from the upstream GitHub repository, verifies its SHA-256 digest and compiles the decoder. The locally signed app includes the decoder and its BSD license and runs offline. Move it to Applications if desired.
 
 ## Study
 
-Choose **Import Anki deck** and select a legacy .apkg file. In Anki, enable **Support older Anki versions** and include media when exporting. Each file becomes a deck with a section filter for its original subdecks. You can also create your own cards. Search and expand cards in a deck to preview answers.
+Choose **Import Anki deck** and select a modern or legacy .apkg file. Include media in the Anki export. The older-version compatibility option is optional. Each file becomes a deck with a section filter for its original subdecks. You can also create your own cards. Search and expand cards in a deck to preview answers.
 
 Press Space to reveal an answer and 1–4 to rate it. Again schedules a review in one minute. Hard, Good and Easy start at one, three and five days. Each session covers the cards due at its start. Return to the deck for newly due cards. Activity shows review counts for the last seven days.
 
@@ -23,11 +23,15 @@ Press Space to reveal an answer and 1–4 to rate it. Again schedules a review i
 
 Keep backups of the entire `~/Library/Application Support/Grove` directory, including media. Deleting a deck removes its local progress. Grove leaves the original package untouched and starts a fresh schedule. There is no AnkiWeb sync.
 
-The importer reads collection.anki2 and collection.anki21 packages with a JSON media index. It uses the first two fields as question and answer, appends extra fields, and handles basic reversed cards and simple first-field cloze deletions. Common HTML formatting, local images and sound tags are supported. Custom templates, scripts, styling, image occlusion, nested clozes and compressed collection.anki21b packages are unsupported. Large imports are limited to 1 GB expanded and approximately 128 MB per file.
+The importer supports collection.anki2 and collection.anki21 packages with JSON media indexes and modern collection.anki21b packages with Zstandard compression and a protobuf media manifest. Modern media entries are verified against the sizes and SHA-1 checksums in the export. An import can contain up to 1 GiB of expanded content, 128 MiB per file and 100,000 recognized archive entries. The browser shows 60 cards per page. Selecting a parent section includes its descendants.
+
+Grove uses field-based rendering. It supports basic and reversed cards, simple clozes, local images, audio tags, rectangular Anki image occlusion, Image Occlusion Enhanced image masks and specific slide and multiple-choice field layouts. Custom templates, scripts, styling, arbitrary mask shapes and nested clozes are not reproduced. Check unfamiliar note types before relying on them.
 
 ## Test
 
 Run `bash smoke.sh` in a graphical Mac session to build and exercise a separate test copy under .build. To check a package without changing the library, run `Grove.app/Contents/MacOS/Grove --test "/path/to/deck.apkg"`.
+
+Run `bash smoke.sh "/absolute/path/to/deck.apkg"` for a full import into an isolated, temporary app library. This test passes the file directly to the import handler, renders the cards, decodes referenced images, reviews a card and checks persistence after reloading. The test removes its temporary folder on exit.
 
 ## Keyboard shortcuts on macOS
 
