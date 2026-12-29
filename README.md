@@ -74,6 +74,6 @@ Run `bash smoke.sh --semesters "/absolute/path/to/library.json"` against an unsp
 
 ## Exam Planner
 
-Open **Exam Planner**, enter the exam name and a date in DD.MM.YYYY format or use the calendar, then click **Add exam**. Optionally link a deck and choose nested sections. Click the link on an exam to open its study material. Upcoming exams appear in date order with a countdown. Expand Past exams to view older dates. Edit or delete entries without changing cards or scheduling.
+Open **Exam Planner**, enter the exam name and a date in DD.MM.YYYY format or use the calendar, then click **Add exam**. Use **Choose sections** to search and expand multiple decks. Click a branch name to expand it and tick only the subjects or lectures you want. Checking a parent includes all descendants. Uncheck it to narrow the selection. Click **Apply selection** and save the exam. Each link opens that section separately, and **Study** reviews the combined due cards once each. Existing single-section links remain supported. Upcoming exams appear in date order with a countdown. Expand Past exams to view older dates. Edit or delete entries without changing cards or scheduling.
 
 Dates are stored as calendar days in `~/Library/Application Support/Grove/exams.json`. Run `bash smoke.sh --exams` to test manual entry, the picker, editing, date ordering, restart persistence and deletion. Supply an optional second argument pointing to a Grove library.json file to test section links on an isolated copy.

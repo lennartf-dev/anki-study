@@ -251,7 +251,7 @@ function act(action) {
       case 'more': return more()
       case 'manage': return more({d:current,c:visibleCards[n]})
       case 'deck': current=decks[n];section='';return browse()
-      case 'exit': return current?browse():home()
+      case 'exit': return session?.fromPlanner?openPlanner():current?browse():home()
       case 'study': return study()
       case 'flip': return review(true)
       case 'rate': return rate(+n)

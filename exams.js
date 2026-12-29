@@ -10,6 +10,107 @@ function parseExamDate(text){
 }
 const displayDate=iso=>iso.split('-').reverse().join('.')
 const daysUntil=(date,today)=>(Date.parse(date)-Date.parse(today))/86400000
+// A link points to a deck root or to a full section path within that deck.
+function includesScope(parent,child){
+  return parent.deck===child.deck&&(!parent.section||parent.section===child.section||
+    child.section.startsWith(parent.section+'::'))
+}
+function normalizeExam(x){
+  const {deck,section,...exam}=x
+  const links=x.links===undefined?(deck?[{deck,section}]:[]):x.links
+  if(!Array.isArray(links)||!links.every(l=>l&&typeof l.deck==='string'&&l.deck&&typeof l.section==='string'))
+    throw Error('Invalid exam links.')
+  return {...exam,links}
+}
+function scopeName(link){
+  const d=decks.find(d=>d.id===link.deck)
+  let parts=link.section?link.section.split('::'):[]
+  if(d?.semester){
+    parts=parts.slice(1)
+    if(parts.length)parts[0]=parts[0].replace(/^Semester \d+\s*/i,'')
+    if(parts[0]==='Klausuren'&&parts.length>1)parts.shift()
+  }else if(parts[0]===d?.name)parts.shift()
+  return [d?.name||'Missing deck',...parts].join(' › ')
+}
+function examCards(links){
+  const result=[]
+  for(const d of decks){
+    const paths=links.filter(link=>link.deck===d.id)
+    if(!paths.length)continue
+    for(const c of d.cards){
+      if(paths.some(p=>includesScope(p,{deck:d.id,section:c.section||''})))result.push({c,d})
+    }
+  }
+  return result
+}
+function chooseMaterial(initial,apply){
+  let picked=initial.slice()
+  const expanded=new Set(),nodes=[]
+  const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'})
+  function build(d,node){
+    const link={deck:d.id,section:node.path}
+    const id=nodes.length
+    const item={link,id,label:node.path?node.label:d.name,count:node.count}
+    nodes.push(item)
+    if(picked.some(p=>includesScope(link,p)&&p.section!==link.section))expanded.add(id)
+    item.children=[...node.children.values()].sort((a,b)=>collator.compare(a.label,b.label)).map(child=>build(d,child))
+    return item
+  }
+  const roots=decks.map(d=>build(d,sectionTree(d).root))
+  dialog('Choose study material',`
+    <p>Expand a deck to find a subject or lecture. Check items across decks. A checked parent includes everything inside it.</p>
+    <input autofocus id="scopeSearch" type="search" placeholder="Find a subject or section" aria-label="Find a subject or section">
+    <div id="scopeTree"></div>
+    <div class="scopeFooter"><b id="scopeCount" aria-live="polite"></b><button class="plain" id="clearScopes" type="button">Clear all</button></div>`,
+    'Apply selection',()=>apply(picked))
+  const tree=$('#scopeTree')
+  function draw(){
+    const query=$('#scopeSearch').value.trim().toLowerCase()
+    const offset=tree.scrollTop
+    function renderNode(item,depth,showAll){
+      const {id,link,label,count,children}=item
+      const matches=showAll||label.toLowerCase().includes(query)
+      const open=expanded.has(id)||!!query
+      const nested=open?children.map(child=>renderNode(child,depth+1,matches)).join(''):''
+      if(!matches&&!nested)return ''
+      const checked=picked.some(p=>p.deck===link.deck&&p.section===link.section)
+      const subset=!checked&&picked.some(p=>includesScope(link,p))
+      const covered=!checked&&picked.some(p=>includesScope(p,link))
+      const title=esc(scopeName(link))
+      const toggle=children.length?`<button type="button" class="scopeToggle" aria-expanded="${open}" aria-label="${open?'Collapse':'Expand'} ${esc(label)}" ${query?'disabled':''}>${open?'⌄':'›'}</button>`:'<span class="scopeSpace"></span>'
+      const caption=children.length?`<button type="button" class="scopeName" title="${title}" ${query?'disabled':''}>${esc(label)}</button>`:`<label class="scopeName" for="scope-${id}" title="${title}">${esc(label)}</label>`
+      return `<div class="scopeRow" data-node="${id}" style="padding-left:${Math.min(depth,8)*16}px">
+        ${toggle}<input type="checkbox" id="scope-${id}" aria-label="${title}" ${checked||covered?'checked':''} ${covered?'disabled':''} ${subset?'data-partial':''}>
+        ${caption}<span>${count}</span></div>`+nested
+    }
+    tree.innerHTML=roots.map(r=>renderNode(r,0,false)).join('')||'<p>No matching sections</p>'
+    tree.querySelectorAll('[data-partial]').forEach(box=>box.indeterminate=true)
+    tree.scrollTop=offset
+    $('#scopeCount').textContent=picked.length+' selected · '+examCards(picked).length+' cards'
+    $('#clearScopes').disabled=!picked.length
+  }
+  tree.onclick=e=>{
+    const button=e.target.closest('button')
+    if(!button)return
+    const id=Number(button.closest('.scopeRow').dataset.node)
+    if(expanded.has(id))expanded.delete(id)
+    else expanded.add(id)
+    draw()
+    tree.querySelector('[data-node="'+id+'"] .scopeToggle')?.focus({preventScroll:true})
+  }
+  tree.onchange=e=>{
+    const box=e.target
+    const {link}=nodes[box.closest('.scopeRow').dataset.node]
+    picked=picked.filter(p=>!includesScope(link,p))
+    if(box.checked)picked.push(link)
+    draw()
+    document.getElementById(box.id)?.focus({preventScroll:true})
+  }
+  $('#clearScopes').onclick=()=>{picked=[];draw()}
+  $('#scopeSearch').oninput=()=>{tree.scrollTop=0;draw()}
+  draw()
+}
+
 function examLink(exam){
   const deck=decks.find(d=>d.id===exam.deck)
   if(!deck)return null
@@ -19,10 +120,9 @@ function examLink(exam){
 async function openPlanner(){
   let data
   try{
-    data=await call('loadExams')
+    data=(await call('loadExams')).map(normalizeExam)
     if(!data.every(x=>x&&typeof x.name==='string'&&typeof x.id==='string'&&
-        typeof x.date==='string'&&parseExamDate(x.date)===x.date&&x.date&&
-        typeof x.section==='string'&&typeof x.deck==='string')||
+        typeof x.date==='string'&&parseExamDate(x.date)===x.date&&x.date)||
         new Set(data.map(x=>x.id)).size!==data.length)throw Error('Invalid exam data.')
   }catch(error){
     notify('Could not open the exam planner. '+error.message)
@@ -53,12 +153,12 @@ function examForm(exam){
     <div class="dateField"><input required placeholder="DD.MM.YYYY" id="examDate" autocomplete="off" value="${exam?displayDate(exam.date):''}">
     <button id="pickDate" type="button" aria-label="Choose a date" aria-expanded="false" title="Choose a date"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></svg></button></div>
     <div id="month" hidden></div>
-    <label for="examDeck">Deck <span>Optional</span></label>
-    <select id="examDeck"><option value="">No linked deck</option>${decks.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>
+    <label for="chooseMaterial">Study material <span>Optional</span></label>
     <div id="examSections"></div>
+    <button type="button" id="chooseMaterial">Choose sections</button>
     <div class="actions">${exam?'<button type="button" id="cancelExam">Cancel</button>':''}
     <button class="primary" type="submit">${exam?'Save changes':'Add exam'}</button></div>`
-  const name=$('#subject'), date=$('#examDate'), deck=$('#examDeck')
+  const name=$('#subject'), date=$('#examDate')
   name.oninput=()=>name.setCustomValidity('')
   date.oninput=()=>date.setCustomValidity('')
   $('#pickDate').onclick=()=>{
@@ -67,43 +167,20 @@ function examForm(exam){
     $('#pickDate').setAttribute('aria-expanded',String(!calendar.hidden))
     if(!calendar.hidden)drawMonth((parseExamDate(date.value)||day(new Date())).slice(0,7))
   }
-  let path=''
-  function chooseScope(initial=''){
-    const box=$('#examSections')
-    box.replaceChildren()
-    const d=decks.find(d=>d.id===deck.value)
-    path=''
-    if(!d)return
-    const {root}=sectionTree(d)
-    function addLevel(node){
-      if(!node.children.size)return
-      const label=document.createElement('label')
-      label.textContent=node===root?'Section':'Subsection'
-      const select=document.createElement('select')
-      select.add(new Option(node===root?'All sections':'All subsections',''))
-      const children=[...node.children.values()].sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true}))
-      for(const child of children)select.add(new Option(child.label,child.path))
-      label.append(select)
-      box.append(label)
-      select.onchange=()=>{
-        while(label.nextSibling)label.nextSibling.remove()
-        path=select.value||node.path
-        if(select.value)addLevel(node.children.get(path))
-      }
-      const match=children.find(c=>initial===c.path||initial.startsWith(c.path+'::'))
-      if(match){
-        select.value=match.path
-        path=match.path
-        addLevel(match)
-      }
-    }
-    addLevel(root)
+  let links=exam?.links.slice()||[]
+  function showLinks(){
+    $('#examSections').innerHTML=links.map((link,i)=>`<div class="chosenScope"><span>${esc(scopeName(link))}${examLink(link)?'':' (unavailable)'}</span><button type="button" aria-label="Remove ${esc(scopeName(link))}" data-remove="${i}">×</button></div>`).join('')
+    $('#chooseMaterial').textContent=links.length?'Change sections · '+examCards(links).length+' cards':'Choose sections'
+    $('#chooseMaterial').disabled=!decks.length
   }
-  deck.onchange=()=>chooseScope()
+  $('#examSections').onclick=e=>{
+    const button=e.target.closest('[data-remove]')
+    if(button){links.splice(Number(button.dataset.remove),1);showLinks()}
+  }
+  $('#chooseMaterial').onclick=()=>chooseMaterial(links,selection=>{links=selection;showLinks()})
+  showLinks()
   if(exam){
     $('#cancelExam').onclick=()=>examForm()
-    deck.value=examLink(exam)?exam.deck:''
-    chooseScope(exam.section)
     name.focus()
   }
   form.onsubmit=e=>{
@@ -113,7 +190,7 @@ function examForm(exam){
     if(!name.value.trim())name.setCustomValidity('Enter an exam name.')
     if(!iso)date.setCustomValidity('Enter a valid date, for example 24.01.2027.')
     if(!form.reportValidity())return
-    const record={id:exam?.id||crypto.randomUUID(),name:name.value.trim(),date:iso,deck:deck.value,section:path}
+    const record={id:exam?.id||crypto.randomUUID(),name:name.value.trim(),date:iso,links}
     saveExams(exam?exams.map(x=>x.id===record.id?record:x):[...exams,record],exam?'Exam updated':'Exam added')
   }
 }
@@ -162,15 +239,19 @@ function renderAgenda(){
   const upcoming=sorted.filter(x=>x.date>=plannerDay)
   const past=sorted.filter(x=>x.date<plannerDay).reverse()
   function row(x){
-    const deck=examLink(x), days=daysUntil(x.date,plannerDay)
+    const days=daysUntil(x.date,plannerDay)
     const when=days===0?'Today':days===1?'Tomorrow':days>1?days+' days left':'Past'
     const date=new Date(x.date+'T00:00:00Z')
-    const link=deck?[deck.name,x.section.split('::').pop()].filter(Boolean).join(' › '):''
+    const count=examCards(x.links).filter(({c})=>due(c)).length
+    const links=x.links.map((link,i)=>examLink(link)?
+      `<button class="linkDeck" data-exam-op="open" data-link="${i}">${esc(scopeName(link))} →</button>`:
+      `<p>${esc(scopeName(link))} (unavailable)</p>`).join('')
     return `<article class="examRow" data-exam="${exams.indexOf(x)}">
       <div class="dateTile"><span>${date.toLocaleDateString('en-GB',{timeZone:'UTC',month:'short'})}</span><b>${date.getUTCDate()}</b></div>
       <div class="examInfo"><h3>${esc(x.name)}</h3>
       <p>${date.toLocaleDateString('en-GB',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short',year:'numeric'})} · ${when}</p>
-      ${deck?`<button class="linkDeck" data-exam-op="open" title="${esc(x.section||deck.name)}">${esc(link)} →</button>`:x.deck?'<p>Deck or section unavailable</p>':''}</div>
+      ${links}
+      ${x.links.length?`<button class="primary examStudy" data-exam-op="study" ${count?'':'disabled'}>${count?'Study '+count+' due':'No cards due'}</button>`:''}</div>
       <button class="plain" data-exam-op="edit">Edit</button><button class="plain danger" aria-label="Delete exam" title="Delete exam" data-exam-op="delete"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button></article>`
   }
   const agenda=$('#agenda')
@@ -184,10 +265,18 @@ function renderAgenda(){
     switch(button.dataset.examOp){
       case 'edit':return examForm(x)
       case 'delete':return dialog('Delete exam?','<p>Remove '+esc(x.name)+' from the planner? Your cards will stay unchanged.</p>','Delete exam',()=>saveExams(exams.filter(y=>y!==x),'Exam deleted'))
+      case 'study': {
+        const queue=examCards(x.links).filter(({c})=>due(c))
+        if(!queue.length)return renderAgenda()
+        study(queue)
+        session.fromPlanner=true
+        return
+      }
       case 'open':
-        current=examLink(x)
+        const link=x.links[button.dataset.link]
+        current=examLink(link)
         if(!current)return renderAgenda()
-        section=x.section
+        section=link.section
         if(section){
           const open=expandedPaths(current.id)
           const parts=section.split('::')
@@ -199,5 +288,12 @@ function renderAgenda(){
 }
 $('#planner').onclick=()=>act('planner')
 setInterval(()=>{
-  if(page==='planner'&&!busy&&!modal.open&&day(new Date())!==plannerDay)renderAgenda()
+  if(page!=='planner'||busy||modal.open)return
+  if(day(new Date())!==plannerDay)return renderAgenda()
+  for(const button of document.querySelectorAll('.examStudy')){
+    const exam=exams[button.closest('article').dataset.exam]
+    const count=examCards(exam.links).filter(({c})=>due(c)).length
+    button.disabled=!count
+    button.textContent=count?'Study '+count+' due':'No cards due'
+  }
 },30000)
