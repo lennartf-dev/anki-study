@@ -203,3 +203,40 @@ dialog .goalInput{display:flex;margin:14px 0;font-size:14px;overflow-wrap:anywhe
 #amounts{max-height:37vh;overflow:auto}
 .subjectPlan .actions{flex-wrap:wrap}
 @media(max-width:850px){.subjectPlan .actions button{padding:10px 12px}}
+
+/* Study preferences */
+dialog:has(#settingsForm){width:min(850px,calc(95vw / var(--scale,1)));max-width:96vw;padding:0;max-height:calc(95vh / var(--scale,1))}
+.prefHead,.prefFoot{display:flex;align-items:center;gap:10px;padding:15px 22px}
+.prefHead{border-bottom:1px solid var(--line);justify-content:space-between}
+.prefHead h2,.prefHead select{margin:0}
+.prefHead select{max-width:55%;padding:8px 12px}
+.prefColumns{display:grid;grid-template-columns:min(185px,32%) 1fr;height:min(calc(95vh / var(--scale,1) - 155px),520px)}
+#prefNav,#prefBody{min-width:0;overflow:auto}
+#prefNav{padding:12px;background:#f7faf6;border-right:1px solid var(--line)}
+#prefNav button{justify-content:start;padding:10px;width:100%;border:0;font-size:14px}
+#prefNav button:not(.active):not(:hover){background:transparent}
+#prefBody{padding:20px 24px}
+#prefBody p,.prefRow em{display:block;color:#567065;font-size:13px;font-weight:400;font-style:normal;line-height:1.45;margin:5px 0 10px}
+dialog .prefRow{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:1px solid var(--line);padding:10px 0;font-size:14px}
+.prefRow input,.prefRow select{margin:0;width:44%;padding:8px;flex-shrink:0;min-width:0}
+.prefRow input[type=number]{width:103px}
+.prefRow input[type=checkbox]{width:19px;height:19px;accent-color:var(--green)}
+.prefRow em{margin-bottom:0}
+#intervalPreview{background:#edf6ed;padding:16px;border-radius:12px;margin-top:12px}
+#intervalPreview div{display:flex;flex-wrap:wrap;gap:14px;margin-top:9px;font-size:14px}
+#intervalPreview p{margin-bottom:0}
+.prefFoot{border-top:1px solid var(--line)}
+.prefFoot button{flex-shrink:0}
+#prefError{margin-right:auto;font-size:13px;color:#a13929}
+.question{font-size:var(--qSize,25px)}
+.card .answer{font-size:var(--aSize,19px)}
+.hideAudio audio,.minimal body:has(.question) header{display:none}
+.still *{animation:none!important;transition:none!important}
+:root[data-theme=dark]{filter:invert(1) hue-rotate(180deg);min-height:100%}
+:root[data-theme=dark] :is(img,dialog){filter:invert(1) hue-rotate(180deg)}
+@media(prefers-color-scheme:dark){
+  :root[data-theme=system]{filter:invert(1) hue-rotate(180deg);min-height:100%}
+  :root[data-theme=system] :is(img,dialog){filter:invert(1) hue-rotate(180deg)}
+}
+@media(max-width:1260px){nav time{display:none}#settings{margin-left:auto}#keys{margin-left:0}}
+@media(max-width:1020px){nav{gap:3px;width:96%}nav button{padding:8px;font-size:14px}nav strong{margin-right:8px}#keys kbd{display:none}}

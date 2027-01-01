@@ -142,7 +142,7 @@ function updateSelection(tree){
   $('#selected').textContent=node.label
   $('#trail').textContent=trail
   $('#trail').hidden=!trail
-  const n=selected().filter(due).length
+  const n=normalQueue(current,selected()).length
   const button=$('[data-action=study]')
   button.textContent='Study '+n+' due'
   button.disabled=!n

@@ -7,6 +7,8 @@ async function check() {
     throw Error('Timed out '+fn+' '+document.body.innerText.slice(-120)+' '+document.querySelector('[role=status]').textContent+' '+modal.open+' '+busy)
   }
   await wait(()=>page==='home')
+  prefs.global.ahead=0
+  prefs.base.questionSecs=10
   act('new')
   await wait(()=>!busy)
   modal.querySelector('input').value='Test'
@@ -39,7 +41,7 @@ async function check() {
   await press('u')
   await press('3')
   await load()
-  assert(decks[0].cards[0].days===3&&decks[0].history[day(new Date())]===1,'Persistence')
+  assert(decks[0].cards[0].minutes===10&&decks[0].history[studyDay()]===1,'Persistence')
   await press('/')
   assert(modal.open,'Deck picker')
   modal.querySelector('input').value='Test'
@@ -74,11 +76,11 @@ async function check() {
   modal.close()
   await press('Enter')
   await press(' ')
-  assert(page==='done'&&current.cards[1].days===3,'Space Good')
+  assert(page==='done'&&current.cards[1].minutes===10,'Space Good')
   for(const key of ['1','2','3','4']){
     await press('u')
     await press(key)
-    assert(page==='done'&&current.cards[1].days===[0,1,3,5][key-1],'Rating '+key)
+    assert(page==='done'&&current.cards[1].days===[0,0,0,4][key-1],'Rating '+key)
   }
   await press('u')
   await press('Backspace',cmd)
@@ -155,7 +157,7 @@ async function check() {
   await press('o')
   assert(modal.open,'Options')
   await press('Enter',cmd)
-  assert(current.steps.join(',')==='1,3,5','Options saved')
+  assert(profileFor(current).learn==='1m 10m','Options saved')
   if(sides({fields:['{{c1::A::hint}}','B'],ord:0})[0]!=='<mark>[hint]</mark>')throw Error('Cloze')
   if(render('<script>bad</script><img src="x.png" onerror="bad">',{id:'test',media:{'x.png':'0'}}).includes('bad'))throw Error('Markup')
 }

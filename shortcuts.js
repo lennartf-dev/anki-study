@@ -8,7 +8,7 @@ function snapshot(){
   if(reviewing)decks.forEach((d,i)=>d.cards.forEach((c,j)=>positions.set(c,[i,j])))
   return JSON.stringify({decks,page,section,filterDeck,deck:decks.indexOf(current),
     queue:reviewing?session.queue.map(({c})=>positions.get(c)):null,
-    index:session?.index,show:session?.show,fromDaily:session?.fromDaily,fromPlanner:session?.fromPlanner})
+    standard:session?.standard,index:session?.index,show:session?.show,fromDaily:session?.fromDaily,fromPlanner:session?.fromPlanner})
 }
 function checkpoint(){
   redoStack.length=0
@@ -31,7 +31,7 @@ function historyKey(redo){
     session=null
     await save()
     if(state.queue){
-      session={index:state.index,fromDaily:state.fromDaily,fromPlanner:state.fromPlanner,queue:state.queue.map(([i,j])=>({d:decks[i],c:decks[i].cards[j]}))}
+      session={standard:state.standard,since:Date.now(),index:state.index,fromDaily:state.fromDaily,fromPlanner:state.fromPlanner,queue:state.queue.map(([i,j])=>({d:decks[i],c:decks[i].cards[j]}))}
       review(state.show)
     }else if(state.page==='activity')activity()
     else if(current)browse()
@@ -55,7 +55,8 @@ function matchesCard(c,q){
   if(q.startsWith('tag:'))return c.tags?.some(t=>t.toLowerCase()===q.slice(4))
   if(q==='is:due')return due(c)
   if(/^flag:[0-7]$/.test(q))return (c.flag||0)===+q.slice(-1)
-  return c.fields.join(' ').toLowerCase().includes(q)
+  const fold=s=>prefs.global.accentSearch?s.normalize('NFD').replace(/\p{M}/gu,''):s
+  return fold(c.fields.join(' ').toLowerCase()).includes(fold(q))
 }
 function focused(){
   if(page==='review')return session.queue[session.index]
@@ -79,11 +80,17 @@ function refresh(){
 function scheduleAuto(){
   clearTimeout(autoTimer)
   if(page!=='review'||!session.auto||modal.open)return
-  const seconds=focused().d.seconds||10
+  const p=profileFor(focused().d)
+  const seconds=session.show?p.answerSecs:p.questionSecs
+  if(!seconds)return
   autoTimer=setTimeout(()=>{
     if(page!=='review'||!session.auto||modal.open)return
     if(busy||document.hidden||!document.hasFocus())return scheduleAuto()
-    act(session.show?'rate:0':'flip')
+    if(p.waitAudio&&Array.from(main.querySelectorAll('audio')).some(a=>!a.paused))return scheduleAuto()
+    const action=session.show?p.answerAction:p.questionAction
+    if(action==='remind')return notify('Time is up')
+    if(action==='bury')return command('bury')
+    act(action==='flip'?'flip':'rate:'+['again','hard','good'].indexOf(action))
   },seconds*1000)
 }
 modal.addEventListener('close',scheduleAuto)
@@ -163,23 +170,10 @@ function editFields(mode,d,c){
       refresh()
     }))
 }
-function options(d){
-  if(!d)return notify('Create a deck first.')
-  const inputs=[...(d.steps||[1,3,5]),d.seconds||10].map((n,i)=>
-    '<label>'+['Hard (days)','Good (days)','Easy (days)','Auto advance (seconds per side)'][i]+'<input type="number" required min="1" max="3650" value="'+n+'"></label>').join('')
-  dialog('Deck options','<p>'+esc(d.name)+' · First review intervals</p>'+inputs+
-    '<p>Auto advance reveals the answer, then rates Again if you do not respond.</p>','Save',values=>run(async()=>{
-      checkpoint()
-      d.steps=values.slice(0,3).map(Number)
-      d.seconds=Number(values[3])
-      await save()
-      refresh()
-    }))
-}
 function info(pair){
   if(!pair)return notify('No previous card in this session.')
   const {c,d}=pair
-  dialog('Card information','<p>'+esc(d.name)+'</p><p>'+esc(c.section||'')+'</p><p>'+badges(c)+statusText(c)+'</p><p>Interval · '+(c.days||0)+' days</p><div class="wrap">'+render(sides(c)[0],d)+'</div>')
+  dialog('Card information','<p>'+esc(d.name)+'</p><p>'+esc(c.section||'')+'</p><p>'+badges(c)+statusText(c)+'</p><p>Interval · '+(c.minutes?delayLabel(c.minutes):(c.days||0)+' days')+' · '+(c.secondsSpent||0)+' seconds total</p><div class="wrap">'+render(sides(c)[0],d)+'</div>')
 }
 function change(pair,op,value){
   run(async()=>{
@@ -187,15 +181,16 @@ function change(pair,op,value){
     const group=['mark','buryNote','suspendNote','delete'].includes(op)?siblings(pair):[c]
     checkpoint()
     const suspended=!c.suspended, marked=!c.marked
-    const tomorrow=new Date()
-    tomorrow.setHours(24,0,0,0)
+    const tomorrow=new Date(studyBoundary(Date.now(),1))
     for(const card of group){
       switch(op){
         case 'flag':card.flag=card.flag===value?0:value;break
         case 'mark':card.marked=marked;break
         case 'bury':case 'buryNote':card.buried=card.buried>Date.now()?0:tomorrow.getTime();break
         case 'suspend':case 'suspendNote':card.suspended=suspended;break
-        case 'reset':card.days=0;card.due=0;delete card.buried;card.suspended=false;break
+        case 'reset':
+          for(const k of ['memory','ease','lapses','step','phase','minutes','limitDate','limitKind','lastRated'])delete card[k]
+          card.days=0;card.due=0;delete card.buried;card.suspended=false;break
         case 'date':{
           const target=new Date()
           target.setDate(target.getDate()+value)
@@ -243,8 +238,8 @@ function more(pair=focused()){
 
 function help(){
   const groups={
-    Navigation:[['Decks','D'],['Study deck','S'],['Choose deck','/'],['Add card','A'],['Browse cards','B'],['Activity','T'],['Import','⌘⇧I'],['Export text','⌘E'],['Filter deck','F'],['Zoom in / out / reset','⌘+ / ⌘– / ⌘0'],['Find cards','⌘F'],['Save card','⌘Enter'],['Close / exit','Esc']],
-    Review:[['Reveal / Good','Space or Enter'],['Again / Hard / Good / Easy','1 / 2 / 3 / 4'],['Undo','U or ⌘Z'],['Redo','⌘⇧Z'],['More','M'],['Previous card info','⌘⌥I'],['Toggle flag','⌘1–7'],['Auto advance','⇧A'],['Deck options','O']],
+    Navigation:[['Settings','⌘,'],['Decks','D'],['Study deck','S'],['Choose deck','/'],['Add card','A'],['Browse cards','B'],['Activity','T'],['Import','⌘⇧I'],['Export text','⌘E'],['Filter deck','F'],['Zoom in / out / reset','⌘+ / ⌘– / ⌘0'],['Find cards','⌘F'],['Save card','⌘Enter'],['Close / exit','Esc']],
+    Review:[[prefs.global.space?'Reveal / Good':'Reveal','Space or Enter'],['Again / Hard / Good / Easy',prefs.global.keys.split('').join(' / ')],['Undo','U or ⌘Z'],['Redo','⌘⇧Z'],['More','M'],['Previous card info','⌘⌥I'],['Toggle flag','⌘1–7'],['Auto advance','⇧A'],['Deck options','O']],
     Cards:commands.map(([,label,key])=>[label,key]),
     Audio:[['Replay','R or F5'],['Pause / resume','5'],['Back / forward 5 seconds','6 / 7'],['Record voice','⇧V'],['Play recording','V']],
     Browser:[['Focus card list','⌘⇧L'],['Next / previous','⌘N / ⌘P'],['First / last','Home / End'],['Card info','⌘⇧I'],['Add card','⌘E'],['Toggle suspension','⌘J'],['Toggle burial','⌘⇧J'],['Toggle mark','⌘K'],['Add / remove tags','⌘⇧A / ⌘⌥⇧A'],['Filter deck','⌘G'],['Export','⌘⇧E']],
@@ -262,7 +257,7 @@ function replay(key){
     active.currentTime=Math.max(0,active.currentTime+(key==='6'?-5:5))
     return
   }
-  const start=session.show&&$('.answer audio')?clips.indexOf($('.answer audio')):0
+  const start=session.show&&(key==='auto'||!profileFor(focused().d).replayQuestion)&&$('.answer audio')?clips.indexOf($('.answer audio')):0
   clips.forEach((clip,i)=>{
     clip.pause()
     clip.currentTime=0
@@ -338,7 +333,7 @@ function startStudy(){
   if(!d)return notify('Import or create a deck first.')
   if(current!==d)section=''
   current=d
-  if(page!=='browse'||!selected().some(due))return browse()
+  if(page!=='browse'||!normalQueue(d,selected()).length)return browse()
   study()
 }
 function editable(el){
@@ -379,6 +374,11 @@ function handleKey(e){
     if(cmd&&enter&&modal.querySelector('button.primary'))return take(()=>modal.querySelector('form').requestSubmit())
     if(cmd&&key==='w')return take(()=>modal.close())
     return
+  }
+  if(cmd&&key===',')return take(()=>options())
+  if(page==='review'&&session.show&&!cmd&&!e.altKey&&!e.shiftKey){
+    const rating=prefs.global.keys.toLowerCase().indexOf(key)
+    if(rating>=0)return take(()=>act('rate:'+rating))
   }
   if(page==='browse'&&cmd&&e.shiftKey&&key==='l')return take(()=>moveRow('home'))
   if(!modal.contains(e.target)&&(editable(e.target)||editable(document.activeElement))){
@@ -430,14 +430,15 @@ function handleKey(e){
   }
   if(e.altKey)return
   if(page==='review'){
-    if(advance)return take(()=>act(session.show?'rate:2':'flip'))
-    if(/^[1-4]$/.test(key))return take(()=>{if(session.show)act('rate:'+(+key-1))})
+    if(advance)return take(()=>{if(!session.show||prefs.global.space)act(session.show?'rate:2':'flip')})
     if(['r','f5','5','6','7'].includes(key))return take(()=>replay(key))
     if(key==='v')return take(()=>e.shiftKey?recordVoice():call('voice').catch(err=>notify(err.message)))
     if(key==='a'&&e.shiftKey)return take(()=>{
+      const p=profileFor(pair.d)
+      if(!session.auto&&!p.questionSecs&&!p.answerSecs)return notify('Set a delay in Settings → Audio & timers first.')
       session.auto=!session.auto
       review(session.show)
-      notify(session.auto?'Auto advance on · Unanswered cards will be rated Again':'Auto advance off')
+      notify(session.auto?'Auto advance on · '+(p.answerSecs?p.answerAction:'manual rating'):'Auto advance off')
     })
   }
   if(key==='u'&&(page==='review'||page==='done'))return take(()=>historyKey(false))

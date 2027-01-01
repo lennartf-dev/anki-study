@@ -51,7 +51,7 @@ async function testSemester(){
     check(selected().length===d.cards.filter(c=>c.section===parent||c.section.startsWith(parent+'::')).length,'Parent count')
     await click('#branches .branch[style*="13px"] .pick')
     check(section.startsWith(parent+'::'),'Child selection')
-    const expectedQueue=selected().filter(due)
+    const expectedQueue=normalQueue(d,selected()).map(x=>x.c)
     if(expectedQueue.length){
       await click('[data-action=study]')
       check(session.queue.length===expectedQueue.length&&session.queue.every(({c,d:deck},i)=>deck===d&&c===expectedQueue[i]),'Study scope')

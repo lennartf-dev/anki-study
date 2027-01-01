@@ -21,7 +21,7 @@ function notify(message) {
 function view(name,html) {
   clearTimeout(autoTimer)
   page=name
-  $('time').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})
+  $('time').textContent=new Date().toLocaleDateString(prefs.global.language,{weekday:'long',month:'long',day:'numeric'})
   $('#activity').classList.toggle('active',name==='activity')
   $('#daily').classList.toggle('active',name==='daily')
   $('#planner').classList.toggle('active',name==='planner')
@@ -35,7 +35,8 @@ function home() {
   section=''
   session=null
   const cards=decks.flatMap(d=>d.cards)
-  const count=cards.filter(due).length
+  const counts=decks.map(d=>normalQueue(d).length)
+  const count=counts.reduce((a,b)=>a+b,0)
   const empty=!decks.length
   filterDeck=null
   const options=tile('import','Import Anki deck','Open an .apkg file from your Mac','import')+tile('new','Create a deck','Write your own flashcards','new')
@@ -44,16 +45,16 @@ function home() {
   <p>${empty?'Bring your Anki decks or create new cards. Grove schedules your next review as you study.':cards.length+' cards across '+decks.length+' deck'+(decks.length===1?'':'s')}</p>
   ${count?'<button class="primary" data-action="study">Study now →</button>':''}</section>
   <div class="row"><h2>${empty?'Get started':'My decks'}</h2>${empty?'':'<button data-action="import" style="margin-left:auto">Import Anki deck</button><button class="primary" data-action="new">＋ New deck</button>'}</div>
-  <div class="grid">${empty?options:decks.map((d,i)=>tile('deck',d.name,d.cards.filter(due).length+' due · '+d.cards.length+' cards','deck:'+i)).join('')}</div>
+  <div class="grid">${empty?options:decks.map((d,i)=>tile('deck',d.name,counts[i]+' due · '+d.cards.length+' cards','deck:'+i)).join('')}</div>
   ${empty?'<p class="hint">Your cards and study progress stay on this Mac.</p>':''}`)
 }
 function activity() {
   const history={}
   for(const d of decks) for(const [key,n] of Object.entries(d.history)) history[key]=(history[key]||0)+n
-  const dates=Array.from({length:7},(_,i)=>{const date=new Date(); date.setDate(date.getDate()-6+i); return date})
+  const dates=Array.from({length:7},(_,i)=>{const date=new Date(studyBoundary(Date.now())); date.setDate(date.getDate()-6+i); return date})
   const peak=Math.max(1,...dates.map(d=>history[day(d)]||0))
-  view('activity',`<small>Last seven days</small><h1>Activity</h1><section class="panel"><h2>${history[day(new Date())]||0} reviews today</h2>
-  ${dates.map(d=>{const n=history[day(d)]||0;return `<div class="metric"><span style="width:115px">${d.toLocaleDateString('en-US',{weekday:'short',day:'numeric',month:'short'})}</span><div class="track"><div style="width:${100*n/peak}%"></div></div>${n}</div>`}).join('')}</section>`)
+  view('activity',`<small>Last seven days</small><h1>Activity</h1><section class="panel"><h2>${history[studyDay()]||0} reviews today</h2>
+  ${dates.map(d=>{const n=history[day(d)]||0;return `<div class="metric"><span style="width:115px">${d.toLocaleDateString(prefs.global.language,{weekday:'short',day:'numeric',month:'short'})}</span><div class="track"><div style="width:${100*n/peak}%"></div></div>${n}</div>`}).join('')}</section>`)
 }
 // Only recreate known card elements. Never mount package HTML or run template scripts.
 function render(html,d) {
@@ -145,6 +146,7 @@ function browse() {
       </div>
     </div>`)
   if(hasSections)mountSections(tree)
+  $('#search').value=prefs.global.searchText
   $('#search').oninput=()=>list()
   updateSelection(tree)
 }
@@ -164,45 +166,62 @@ function list(offset=0) {
   }
 }
 function study(custom) {
-  const queue=custom||(current?[current]:decks).flatMap(d=>(current?selected():d.cards).filter(due).map(c=>({c,d})))
-  session={queue,index:0,auto:false}
+  const queue=custom||(current?[current]:decks).flatMap(d=>normalQueue(d,current?selected():d.cards))
+  session={queue,index:0,auto:false,standard:!custom,since:Date.now()}
   review(false)
 }
-function intervals(c,d) {
-  const n=c.days||0
-  if(!n && d?.steps)return [0,...d.steps]
-  return [0,n?Math.ceil(n*1.25):1,n?Math.ceil(n*2.4):3,n?Math.ceil(n*3.5):5]
-}
+setInterval(()=>{
+  if(page!=='review'||modal.open||busy)return
+  const p=profileFor(focused().d)
+  const clock=$('#reviewClock')
+  if(clock)clock.textContent=Math.min(p.cap,Math.floor(((session.stopped||Date.now())-session.started)/1000))+'s'
+  if(prefs.global.timebox&&Date.now()-session.since>=prefs.global.timebox*60000){
+    session.since=Date.now()
+    notify('Time for a break · '+session.index+' reviews completed')
+  }
+},500)
 function review(show) {
   const {queue,index}=session
   session.show=show
-  const top=`<div class="row"><button data-action="exit">← End session</button><b>${index} / ${queue.length} reviewed</b><button data-action="more">More <kbd>M</kbd></button></div>`
+  const top=`<div class="row"><button data-action="exit">← End session</button><b>${prefs.global.counts?(queue.length-index)+' remaining':''}</b><button data-action="more">More <kbd>M</kbd></button></div>`
   if(index===queue.length) {
     view('done',`<section class="panel card center"><small>Session complete</small><h1>${index} reviewed</h1><p>Your next reviews are scheduled.</p><div class="actions center"><button class="primary" data-action="exit">Done</button></div></section>`)
     return
   }
   const {c,d}=queue[index], [front,back]=sides(c)
+  const p=profileFor(d)
+  if(session.active!==c||session.activeIndex!==index){
+    session.started=Date.now()
+    session.stopped=null
+    session.active=c
+    session.activeIndex=index
+  }
+  if(show&&p.stopTimer)session.stopped??=Date.now()
+  session.preview=show?choices(c,p):null
   lastDeck=d.id
-  view('review',top+`<div class="track"><div style="width:${100*index/queue.length}%"></div></div><section class="panel card"><small>${session.auto?'Auto · ':''}${badges(c)}${esc(c.section?.split('::').pop()||d.name)}</small>
+  view('review',top+`<div class="track"><div style="width:${100*index/queue.length}%"></div></div><section class="panel card">${p.timer?'<span id="reviewClock" style="float:right"></span>':''}<small>${session.auto?'Auto · ':''}${badges(c)}${esc(c.section?.split('::').pop()||d.name)}</small>
   <div class="question">${render(front,d)}</div>${show?'<div class="answer">'+render(back,d)+'</div>':''}</section>
-  ${show?'<div class="actions ratings">'+intervals(c,d).map((days,i)=>`<button data-action="rate:${i}">${i+1} · ${['Again','Hard','Good','Easy'][i]}<span>${days?days+'d':'1m'}</span></button>`).join('')+'</div>':'<div class="actions center"><button class="primary" data-action="flip">Show answer <kbd>Space</kbd></button></div>'}`)
+  ${show?'<div class="actions ratings">'+session.preview.map(({label},i)=>`<button data-action="rate:${i}">${prefs.global.keys[i]} · ${['Again','Hard','Good','Easy'][i]}<span>${prefs.global.intervals?label:''}</span></button>`).join('')+'</div>':'<div class="actions center"><button class="primary" data-action="flip">Show answer <kbd>Space</kbd></button></div>'}`)
+  if(p.autoplay&&main.querySelector(show?'.answer audio':'.question audio'))replay('auto')
   scheduleAuto()
 }
-async function save() {await call('save',{decks})}
+async function save() {
+  if(!await call('save',{decks,backupPrefs:prefs.global}))notify('Library saved. Automatic backup failed.')
+}
 async function rate(i) {
   const {c,d}=session.queue[session.index]
   checkpoint()
-  const days=intervals(c,d)[i], date=new Date(), key=day(date)
-  if(days) date.setDate(date.getDate()+days)
-  else date.setMinutes(date.getMinutes()+1)
+  const key=day(new Date())
   if(c.studiedOn!==key){
     c.firstStudyToday=!c.due
     c.studiedOn=key
   }
-  Object.assign(c,{days,due:date.getTime()})
-  d.history[key]=(d.history[key]||0)+1
+  applyRating(c,d,i)
+  const today=studyDay()
+  d.history[today]=(d.history[today]||0)+1
   await save()
   session.index++
+  nextLearning()
   review(false)
 }
 function promptFor(action) {
@@ -290,6 +309,7 @@ function act(action) {
   })
 }
 async function load() {
+  if(!page)try{await loadPreferences()}catch(e){notify('Settings failed to load · '+e.message)}
   try {
     decks=await call('load')
     clearHistory()
@@ -302,4 +322,12 @@ async function load() {
 $('#library').onclick=()=>act('home')
 $('#activity').onclick=()=>act('activity')
 document.onclick=e=>{const button=e.target.closest('[data-action]');if(button)act(button.dataset.action)}
-setInterval(()=>{if(!busy&&!modal.open){if(page==='home'&&document.activeElement===document.body)home();if(page==='browse')$('[data-action=study]').disabled=!(selected().filter(due).length);if(page==='browse')$('[data-action=study]').textContent='Study '+selected().filter(due).length+' due'}},30000)
+setInterval(()=>{
+  if(busy||modal.open)return
+  if(page==='home'&&document.activeElement===document.body)home()
+  if(page==='browse'){
+    const n=normalQueue(current,selected()).length
+    $('[data-action=study]').disabled=!n
+    $('[data-action=study]').textContent='Study '+n+' due'
+  }
+},30000)

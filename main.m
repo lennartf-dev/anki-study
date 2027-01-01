@@ -131,6 +131,51 @@ static NSArray *readLibrary(NSURL *store,NSError **err) {
 @property WKWebView *web;
 @end
 @implementation Grove
+-(void)showSettings:(id)sender {
+    [self.web evaluateJavaScript:@"options()" completionHandler:nil];
+}
+// Snapshots are independent of the repair and semester split safety copies.
+-(BOOL)snapshot:(NSDictionary *)prefs decks:(NSArray *)decks {
+    if(!prefs)return YES;
+    NSInteger limits[]={[prefs[@"backups"] integerValue],[prefs[@"weekly"] integerValue],[prefs[@"monthly"] integerValue]};
+    if(!limits[0]&&!limits[1]&&!limits[2])return YES;
+    NSURL *dir=[root URLByAppendingPathComponent:@"Backups"];
+    if(![fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil])return NO;
+    NSArray *names=[fm contentsOfDirectoryAtPath:dir.path error:nil];
+    if(!names)return NO;
+    NSPredicate *pattern=[NSPredicate predicateWithFormat:@"SELF MATCHES %@",@"grove-[0-9]{10}[.]json"];
+    NSArray *files=[[names filteredArrayUsingPredicate:pattern] sortedArrayUsingSelector:@selector(compare:)];
+    NSInteger now=(NSInteger)NSDate.date.timeIntervalSince1970;
+    if(files.count && now-[[files.lastObject substringFromIndex:6] integerValue]<60*MAX(1,[prefs[@"backupMinutes"] integerValue]))return YES;
+    NSMutableDictionary *snapshot=[@{@"library":decks} mutableCopy];
+    for(NSString *key in @[@"settings",@"exams",@"plans"]){
+        NSURL *url=[root URLByAppendingPathComponent:[key stringByAppendingPathExtension:@"json"]];
+        if(![fm fileExistsAtPath:url.path])continue;
+        NSData *bytes=[NSData dataWithContentsOfURL:url];
+        id value=bytes?[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil]:nil;
+        if(!value)return NO;
+        snapshot[key]=value;
+    }
+    NSData *encoded=[NSJSONSerialization dataWithJSONObject:snapshot options:0 error:nil];
+    NSString *name=[NSString stringWithFormat:@"grove-%ld.json",(long)now];
+    if(![encoded writeToURL:[dir URLByAppendingPathComponent:name] options:NSDataWritingAtomic error:nil])return NO;
+    NSCalendar *cal=NSCalendar.currentCalendar;
+    NSCalendarUnit units[]={NSCalendarUnitDay,NSCalendarUnitWeekOfYear,NSCalendarUnitMonth};
+    NSDate *last[]={nil,nil,nil};
+    for(NSString *file in [files arrayByAddingObject:name].reverseObjectEnumerator){
+        NSDate *date=[NSDate dateWithTimeIntervalSince1970:[[file substringFromIndex:6] integerValue]];
+        BOOL keep=NO;
+        for(int i=0;i<3;i++){
+            if(limits[i]>0&&(!last[i]||![cal isDate:date equalToDate:last[i] toUnitGranularity:units[i]])){
+                keep=YES;
+                last[i]=date;
+                limits[i]--;
+            }
+        }
+        if(!keep&&![file isEqual:name])[fm removeItemAtURL:[dir URLByAppendingPathComponent:file] error:nil];
+    }
+    return YES;
+}
 -(void)applicationWillTerminate:(NSNotification *)note {
     [self.recorder stop];
     [self.recorder deleteRecording];
@@ -143,6 +188,8 @@ static NSArray *readLibrary(NSURL *store,NSError **err) {
     NSMenu *bar=[NSMenu new];
     NSMenu *app=[NSMenu new],*edit=[[NSMenu alloc] initWithTitle:@"Edit"];
     [bar addItem:[NSMenuItem new]]; bar.itemArray.lastObject.submenu=app;
+    [app addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","].target=self;
+    [app addItem:NSMenuItem.separatorItem];
     [app addItemWithTitle:@"Quit Grove" action:@selector(terminate:) keyEquivalent:@"q"];
     [bar addItem:[NSMenuItem new]]; bar.itemArray.lastObject.submenu=edit;
     for(int i=0;i<2;i++) {
@@ -158,6 +205,7 @@ static NSArray *readLibrary(NSURL *store,NSError **err) {
     }
     NSApp.mainMenu=bar;
     WKWebViewConfiguration *config=[WKWebViewConfiguration new];
+    config.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeNone;
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"grove"];
     [config setURLSchemeHandler:self forURLScheme:@"grove"];
     self.web=[[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
@@ -196,6 +244,22 @@ static NSArray *readLibrary(NSURL *store,NSError **err) {
     NSDictionary *body=msg.body;
     NSString *op=body[@"op"];
     NSURL *store=[root URLByAppendingPathComponent:@"library.json"];
+    if([op isEqual:@"loadSettings"]||[op isEqual:@"saveSettings"]) {
+        NSURL *path=[root URLByAppendingPathComponent:@"settings.json"];
+        NSError *err=nil;
+        if([op isEqual:@"loadSettings"]) {
+            if(![fm fileExistsAtPath:path.path]) {reply(@{},nil);return;}
+            NSData *data=[NSData dataWithContentsOfURL:path options:0 error:&err];
+            id prefs=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:&err]:nil;
+            if([prefs isKindOfClass:NSDictionary.class])reply(prefs,nil);
+            else reply(nil,err.localizedDescription?:@"Cannot read settings.json.");
+        }else{
+            NSData *data=[NSJSONSerialization dataWithJSONObject:body[@"prefs"] options:0 error:&err];
+            if(data && [data writeToURL:path options:NSDataWritingAtomic error:&err])reply(@YES,nil);
+            else reply(nil,err.localizedDescription?:@"Cannot save settings.");
+        }
+        return;
+    }
     BOOL plans=[op isEqual:@"loadPlans"] || [op isEqual:@"savePlans"];
     if(plans || [op isEqual:@"loadExams"] || [op isEqual:@"saveExams"]) {
         NSURL *path=[root URLByAppendingPathComponent:plans?@"plans.json":@"exams.json"];
@@ -272,7 +336,7 @@ static NSArray *readLibrary(NSURL *store,NSError **err) {
                 reply(nil,err.localizedDescription?:@"Cannot back up the library.");return;
             }
         }
-        if([data writeToURL:store options:NSDataWritingAtomic error:&err]) reply(@YES,nil);
+        if([data writeToURL:store options:NSDataWritingAtomic error:&err]) reply(@([self snapshot:body[@"backupPrefs"] decks:body[@"decks"]]),nil);
         else reply(nil,err.localizedDescription ?: @"Could not save your library.");
         return;
     }

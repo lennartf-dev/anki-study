@@ -11,6 +11,11 @@ if [ -n "${1:-}" ]; then testfile=import-test.js; fi
 if [ "${1:-}" = "--semesters" ]; then testfile=semester-test.js; fi
 if [ "${1:-}" = "--exams" ]; then testfile=exam-test.js; fi
 if [ "${1:-}" = "--daily" ]; then testfile=daily-test.js; fi
+if [ "${1:-}" = "--settings" ]; then
+  testfile=settings-test.js
+  mkdir -p "$tmp/testdata"
+  if [ -n "${3:-}" ]; then cp "$3" "$tmp/testdata/settings.json"; fi
+fi
 cp "$testfile" "$tmp/Grove.app/Contents/Resources/smoke.js"
 sed -i '' 's|</body>|<script src="smoke.js"></script></body>|' "$tmp/Grove.app/Contents/Resources/index.html"
 sed -e 's|root=\[\[\[fm URLsForDirectory.*|root=[NSURL fileURLWithPath:NSProcessInfo.processInfo.environment[@"TESTROOT"]];|' \
@@ -36,7 +41,10 @@ if [ "$testfile" = semester-test.js ]; then
 fi
 cp "$tmp/testdata/library.json" "$tmp/before.json"
 TESTROOT="$tmp/testdata" TESTFILE="${1:-}" "$tmp/Grove.app/Contents/MacOS/Grove"
-if [ "$testfile" = daily-test.js ]; then
+if [ "$testfile" = settings-test.js ]; then
+  test -s "$tmp/testdata"/Backups/grove-*.json
+  TESTROOT="$tmp/testdata" "$tmp/Grove.app/Contents/MacOS/Grove"
+elif [ "$testfile" = daily-test.js ]; then
   TESTROOT="$tmp/testdata" "$tmp/Grove.app/Contents/MacOS/Grove"
 elif [ "$testfile" = exam-test.js ]; then
   TESTROOT="$tmp/testdata" "$tmp/Grove.app/Contents/MacOS/Grove"

@@ -11,13 +11,24 @@ bash build.sh
 open Grove.app
 ```
 
-The first build downloads the pinned Zstandard 1.5.7 archive from the upstream GitHub repository, verifies its SHA-256 digest and compiles the decoder. The locally signed app includes the decoder and its BSD license and runs offline. Move it to Applications if desired.
+The first build downloads the pinned Zstandard 1.5.7 archive from the upstream GitHub repository, verifies its SHA-256 digest and compiles the decoder. The locally signed app includes the decoder and its BSD license and runs offline. The first build also verifies the SHA-512 digest of ts-fsrs 5.2.3 from npm and bundles its browser build and MIT license. Move Grove to Applications if desired.
+
+## Settings
+
+Open **Settings** (⌘,) for the shared preset or press **O** for the active deck. Select a deck to override individual options. **Inherit** clears that tab’s overrides. **Reset tab** restores the initially transferred values when available, otherwise Grove defaults. Save to apply changes. Limits and order take effect next session. Existing due dates stay intact.
+
+- **Learning** shows a live interval preview. Enter whole steps in minutes, hours or days. **Scheduling** includes classic ease and interval controls or optional FSRS-6 with retention and custom weights. Classic intervals are deterministic and can differ from Anki’s randomized review dates. Switching to FSRS uses existing intervals as an estimate until the card builds memory history. There is no parameter optimizer or custom scheduling script support.
+- **Daily limits**, **Display order**, **Burying** and **Easy days** govern regular study. Explicit study plans, exams and custom sessions use their own queues and targets. Activity and regular limits follow the configured rollover. Plans use calendar dates.
+- **Audio & timers**, **Review preferences** and **Appearance** control playback, auto advance, time recording, learn ahead, rating keys, counts, search and display.
+- **Backups** keeps daily, weekly and monthly snapshots under the local Grove folder after library saves. Each JSON snapshot contains the library and available settings, plans and exams. Media needs a separate backup. Settings are local to this Mac. Importing an apkg does not import profile preferences.
+
+Run `bash smoke.sh --settings` to test settings and graduation in a temporary library.
 
 ## Study
 
 Choose **Import Anki deck** and select a modern or legacy .apkg file. Include media in the Anki export. The older-version compatibility option is optional. Each file becomes a deck with a section filter for its original subdecks. You can also create your own cards. Search and expand cards in a deck to preview answers.
 
-Press Space to reveal an answer and 1–4 to rate it. Again schedules a review in one minute. Hard, Good and Easy start at one, three and five days. Each session covers the cards due at its start. Return to the deck for newly due cards. Activity shows review counts for the last seven days.
+Press Space to reveal an answer and 1–4 to rate it. With the default learning steps, Good on a new card schedules 10 minutes. Good again graduates it to the next study day. Regular study brings learning cards back when due. Learn ahead can show them early once other work runs out. Activity shows review counts for the last seven days.
 
 ## Data and limits
 
@@ -54,7 +65,7 @@ Press **?** or **F1** for the in-app guide. Shortcuts pause while you type in ca
 | Review | ⌘⌥N, ⌘⌥E, ⌘⌫, ⌘⇧D | Reset, copy, delete note with confirmation, set due date |
 | Review | R or F5, 5, 6, 7 | Replay audio, pause/resume, seek back/forward five seconds |
 | Review | ⇧V, V | Record locally for up to 60 seconds, play the last recording |
-| Review | ⇧A | Toggle auto advance. Shows the answer, then grades Again on timeout. Adjust seconds with O |
+| Review | ⇧A | Toggle auto advance. Configure delays and actions first with O |
 | Browser | ⌘F, ⌘⇧L, ⌘N, ⌘P, Home, End | Find, focus list, next, previous, first, last |
 | Focused card | ⌘J, ⌘⇧J, ⌘K, ⌘⇧I | Toggle suspension, burial, mark, show info |
 | Focused card | ⌘⇧A, ⌘⌥⇧A, ⌘E, ⌘⇧E | Add tags, remove tags, add card, export |
@@ -62,7 +73,7 @@ Press **?** or **F1** for the in-app guide. Shortcuts pause while you type in ca
 
 Search supports plain text or one of is:due, is:suspended, is:buried, tag:marked, tag:NAME or flag:1 through flag:7. B browses one deck at a time. Click a summary or focus it with the keyboard for card actions. New imports retain Anki note IDs for sibling actions. Cards imported by earlier versions remain independent. Imported fields are edited as HTML. Undo history is in memory, up to 40 entries, and clears on import, deck deletion and restart. Microphone permission is requested only when recording. Grove removes the temporary recording on replacement or normal exit.
 
-Grove implements the standard review bindings and a subset of other Anki controls. It does not provide profiles, AnkiWeb sync, add-ons, template management, full editor formatting, batch browser operations or user-customized keymaps. Filters and review options are simplified. Export excludes media and scheduling.
+Grove implements the standard review bindings and a subset of other Anki controls. It does not provide profiles, AnkiWeb sync, add-ons, template management, full editor formatting, batch browser operations or full keyboard remapping. Filters and review options are simplified. Export excludes media and scheduling.
 
 ## Sections and semesters
 
